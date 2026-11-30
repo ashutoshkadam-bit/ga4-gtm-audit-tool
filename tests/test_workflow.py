@@ -206,3 +206,10 @@ def test_user_agent_never_says_headless_and_hints_match():
     assert pagecapture.realistic_user_agent("131.0", own) == own
     meta = pagecapture.ua_metadata(own)
     assert meta["platform"] == "macOS" and meta["brands"][1]["version"] == "130" and not meta["mobile"]
+
+
+def test_own_chrome_can_only_be_reached_on_this_computer():
+    import pytest
+    from gga import pagecapture
+    with pytest.raises(pagecapture.BrowserUnavailable):
+        pagecapture.capture("https://example.com", attach_url="http://203.0.113.5:9222")

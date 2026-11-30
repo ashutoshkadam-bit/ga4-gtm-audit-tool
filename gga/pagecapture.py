@@ -187,7 +187,7 @@ def _globals_to_probe():
 
 
 def capture(url, device="desktop", wait_s=8, scroll=True, consent="none", timeout_s=60, allow_private=False,
-            progress=lambda msg: None, user_agent="", accept_language=""):
+            progress=lambda msg: None, user_agent="", accept_language="", attach_url=""):
     """Loads url and returns a capture dict. consent: 'none' or 'accept' (also test behaviour after clicking accept)."""
     from playwright.sync_api import TimeoutError as PWTimeout, sync_playwright
 
@@ -200,20 +200,35 @@ def capture(url, device="desktop", wait_s=8, scroll=True, consent="none", timeou
     console, errors = [], []
     host_ok = {}
 
+    attached = bool((attach_url or "").strip())
+    if attached:
+        host_part = urlparse(attach_url if "//" in attach_url else "http://" + attach_url).hostname or ""
+        if host_part not in ("localhost", "127.0.0.1", "::1"):
+            raise BrowserUnavailable("Your own Chrome can only be reached on this computer (localhost).")
     with sync_playwright() as p:
-        browser = launch_browser(p)
         lang = (accept_language or "").strip() or "en-US,en;q=0.9"
-        kw = dict(locale=lang.split(",")[0].split(";")[0].strip() or "en-US", timezone_id="Asia/Kolkata")
-        if device == "mobile":
-            kw.update(p.devices["Pixel 7"])
-            ua_wanted = kw.get("user_agent", "")
+        if attached:  # the person's own running Chrome: their real profile, address, fingerprint and cookies
+            try:
+                browser = p.chromium.connect_over_cdp(attach_url if "//" in attach_url else "http://" + attach_url)
+            except Exception as e:  # noqa: BLE001
+                raise BrowserUnavailable("Could not reach your Chrome. Start it with --remote-debugging-port=9222 and try again. " + str(e)[:150]) from e
+            ctx = browser.contexts[0] if browser.contexts else browser.new_context()
+            ctx.add_init_script(INIT_SCRIPT)
+            page = ctx.new_page()
+            ua_wanted = ""
         else:
-            ua_wanted = realistic_user_agent(getattr(browser, "version", ""), user_agent)
-            kw.update(viewport={"width": 1366, "height": 800}, user_agent=ua_wanted)
-        kw["extra_http_headers"] = {"Accept-Language": lang}
-        ctx = browser.new_context(**kw)
-        ctx.add_init_script(INIT_SCRIPT)
-        page = ctx.new_page()
+            browser = launch_browser(p)
+            kw = dict(locale=lang.split(",")[0].split(";")[0].strip() or "en-US", timezone_id="Asia/Kolkata")
+            if device == "mobile":
+                kw.update(p.devices["Pixel 7"])
+                ua_wanted = kw.get("user_agent", "")
+            else:
+                ua_wanted = realistic_user_agent(getattr(browser, "version", ""), user_agent)
+                kw.update(viewport={"width": 1366, "height": 800}, user_agent=ua_wanted)
+            kw["extra_http_headers"] = {"Accept-Language": lang}
+            ctx = browser.new_context(**kw)
+            ctx.add_init_script(INIT_SCRIPT)
+            page = ctx.new_page()
         page.set_default_timeout(15000)
         ua = page.evaluate("navigator.userAgent")
 
@@ -234,8 +249,9 @@ def capture(url, device="desktop", wait_s=8, scroll=True, consent="none", timeou
 
         cdp = ctx.new_cdp_session(page)
         cdp.send("Network.enable")
-        try:  # make the client hints agree with the user agent (headless Chromium otherwise sends "HeadlessChrome")
-            cdp.send("Emulation.setUserAgentOverride", dict(userAgent=ua_wanted or ua, acceptLanguage=lang, userAgentMetadata=ua_metadata(ua_wanted or ua)))
+        try:  # make the client hints agree with the user agent (headless Chromium otherwise sends "HeadlessChrome"); a real Chrome needs none
+            if not attached:
+                cdp.send("Emulation.setUserAgentOverride", dict(userAgent=ua_wanted or ua, acceptLanguage=lang, userAgentMetadata=ua_metadata(ua_wanted or ua)))
         except Exception:  # noqa: BLE001
             pass
 
@@ -408,7 +424,13 @@ def capture(url, device="desktop", wait_s=8, scroll=True, consent="none", timeou
             cdp.detach()
         except Exception:  # noqa: BLE001
             pass
-        browser.close()
+        if attached:  # never close the person's own Chrome, only the tab we opened
+            try:
+                page.close()
+            except Exception:  # noqa: BLE001
+                pass
+        else:
+            browser.close()
 
     requests = [recs[i] for i in order]
     return dict(

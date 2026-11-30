@@ -53,6 +53,9 @@ with st.expander("Options"):
     use_acct = o4.checkbox("Use my GTM account", False, disabled=creds is None,
                            help="Shows container names and built-in variables for containers you own. Slower: it lists every container you can open first.")
     save_hist = o5.checkbox("Save to history", True)
+    attach = "" if WEB else st.text_input("Use my own Chrome (optional)", key="ask_attach", placeholder="http://localhost:9222",
+                                          help="Advanced, this computer only. Start Chrome once with:  chrome.exe --remote-debugging-port=9222 --user-data-dir=C:/gga-chrome  then enter http://localhost:9222. "
+                           "The audit then opens a tab in your own Chrome (your real address, cookies and fingerprint) so sites see an ordinary visit. Log in or pass any check there first if a site asks.")
     like_me = o6.checkbox("Look like my browser", True, help="The audit's browser uses your own browser's user agent and language, so sites treat it like a normal visit instead of a robot.")
 
 
@@ -121,7 +124,7 @@ def run_page(url, plan, auditor):
         try:
             cap = pagecapture.capture(url, device=device, wait_s=wait_s, scroll=True, consent="accept" if plan["consent"] else "none",
                                       allow_private=False if WEB else False, progress=lambda m: status.write(m),
-                                      user_agent=ui.browser_identity()[0] if like_me else "", accept_language=ui.browser_identity()[1] if like_me else "")
+                                      user_agent=ui.browser_identity()[0] if like_me else "", accept_language=ui.browser_identity()[1] if like_me else "", attach_url=attach)
         except pagecapture.BrowserUnavailable:
             status.write("No browser is available on this server, so a limited check runs instead (page HTML and the published containers).")
             lim = site.scan_url(url, known_containers=None, known_ga4=None)

@@ -50,6 +50,9 @@ with tab_run:
     if not WEB:
         allow_private = st.checkbox("Allow local or internal addresses (this computer only)", False)
     like_me = st.checkbox("Look like my browser", True, help="The audit's browser uses your own browser's user agent and language, so sites treat it like a normal visit instead of a robot.")
+    attach = "" if WEB else st.text_input("Use my own Chrome (optional)", key="pa_attach", placeholder="http://localhost:9222",
+                                          help="Advanced, this computer only. Start Chrome once with:  chrome.exe --remote-debugging-port=9222 --user-data-dir=C:/gga-chrome  then enter http://localhost:9222. "
+                           "The audit then opens a tab in your own Chrome (your real address, cookies and fingerprint) so sites see an ordinary visit. Log in or pass any check there first if a site asks.")
     save_hist = st.checkbox("Save results to history", True, help="Lets you compare this page with later audits on the History page.")
     if st.button("Run page audit", type="primary", disabled=not urls_text.strip()):
         urls = [u for u in urls_text.splitlines() if u.strip()][:5]
@@ -63,7 +66,7 @@ with tab_run:
                                               consent="accept" if consent else "none", allow_private=allow_private,
                                               progress=lambda m: stat.write(m),
                                               user_agent=ui.browser_identity()[0] if like_me else "",
-                                              accept_language=ui.browser_identity()[1] if like_me else "")
+                                              accept_language=ui.browser_identity()[1] if like_me else "", attach_url=attach)
                     an = pageanalysis.analyze(cap)
                     runs.append(dict(cap=cap, an=an, findings=pageanalysis.to_findings(cap, an) + workflow.extra_findings(cap, an)))
                     log.event("page_audit", host=an["page_host"], requests=len(cap["requests"]), seconds=cap.get("seconds"),
