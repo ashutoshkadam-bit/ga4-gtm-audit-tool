@@ -8,6 +8,8 @@
   (did each container and tag actually start), CSP (policy, violations, tracking hosts missing from it), network failures grouped by cause,
   console errors, privacy and performance. It can be searched, expanded and downloaded as HTML, Markdown outline or CSV.
 - Page capture now records CSP violations, the reason a request was blocked and whether the dataLayer existed before the container.
+- New look: modern theme (gradient hero, colour-coded metric cards, pill buttons, glass header with version), a redesigned searchable report with status chips and dark mode.
+- Looking up your own GTM account for container names is now an option (it is slow), off by default.
 - The new checks have guides in the Guides page and are included in History.
 
 ## 1.3.0 (summaries and scheduled audits)

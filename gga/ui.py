@@ -4,6 +4,8 @@ Uses shadcn/ui components (MIT licence) through the streamlit-shadcn-ui package,
 breaks if a component cannot render.
 """
 import hashlib
+import html
+import pathlib
 
 import streamlit as st
 
@@ -16,35 +18,15 @@ try:
 except Exception:  # noqa: BLE001
     shadcn = None
 
-CSS = """
-<style>
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
-.stApp, .stMarkdown, p, label, input, textarea { font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif; }
-.block-container { padding-bottom: 3rem; max-width: 1280px; }
-h1 { font-weight: 700; letter-spacing: -0.02em; }
-h2, h3 { font-weight: 600; letter-spacing: -0.01em; }
-/* cards */
-div[data-testid="stVerticalBlockBorderWrapper"] { border-radius: 12px; }
-div[data-testid="stExpander"] { border-radius: 10px; }
-div[data-testid="stDataFrame"] { border-radius: 10px; overflow: hidden; }
-button[kind="primary"], button[kind="secondary"] { border-radius: 8px; font-weight: 500; }
-div[data-testid="stTabs"] button[role="tab"] { font-weight: 500; }
-/* brand bar */
-.gga-brand { display:flex; align-items:center; gap:.6rem; font-weight:700; font-size:1.15rem; letter-spacing:-0.01em; }
-.gga-dot { width:.7rem; height:.7rem; border-radius:50%; background:#4f46e5; display:inline-block; }
-.gga-sub { color: var(--text-color); opacity:.65; font-size:.9rem; margin:-.25rem 0 1rem; }
-.gga-pill { display:inline-block; padding:.1rem .55rem; border-radius:999px; font-size:.75rem; font-weight:600;
-            background: rgba(79,70,229,.12); color:#4f46e5; }
-.gga-hero { padding:1.6rem 1.8rem; border-radius:16px; border:1px solid rgba(128,128,128,.25);
-            background: linear-gradient(135deg, rgba(79,70,229,.08), rgba(14,165,233,.06)); margin-bottom:1rem; }
-.gga-hero h2 { margin:0 0 .3rem; }
-footer, #MainMenu { visibility: hidden; }
-</style>
-"""
+_CSS_FILE = pathlib.Path(__file__).with_name("theme.css")
 
 
 def inject_css():
-    st.markdown(CSS, unsafe_allow_html=True)
+    try:
+        css = _CSS_FILE.read_text(encoding="utf-8")
+    except OSError:
+        css = ""
+    st.markdown("<style>" + css + "</style>", unsafe_allow_html=True)
 
 
 # ------------------------------------------------------------------ credentials
@@ -156,7 +138,8 @@ def since_last_notice(kind, scope_text, run_id, findings, key):
 def header():
     c1, c2 = st.columns([5, 1.4], vertical_alignment="center")
     with c1:
-        st.markdown('<div class="gga-brand"><span class="gga-dot"></span>GA4 &amp; GTM Audit</div>', unsafe_allow_html=True)
+        st.markdown(f'<div class="gga-brand"><span class="gga-logo">&#9678;</span>GA4 &amp; GTM Audit <span class="gga-ver">v{__version__}</span></div>',
+                    unsafe_allow_html=True)
     with c2:
         connected = bool(get_creds())
         mail = email() if connected else ""
@@ -194,20 +177,26 @@ def page_title(title, subtitle=""):
         st.markdown(f'<div class="gga-sub">{subtitle}</div>', unsafe_allow_html=True)
 
 
+def _tone(label, value):
+    low = str(label).lower()
+    try:
+        n = float(str(value).replace(",", "").split()[0])
+    except (ValueError, IndexError):
+        return "info"
+    if any(w in low for w in ("fail", "error", "csp", "blocked", "broken")):
+        return "bad" if n else "good"
+    if "warn" in low:
+        return "warn" if n else "good"
+    if "pass" in low:
+        return "good"
+    return "info"
+
+
 def metrics(items, key):
-    """items: list of (label, value, description). Renders shadcn metric cards, falling back to st.metric."""
-    cols = st.columns(len(items))
-    for i, (label, value, desc) in enumerate(items):
-        with cols[i]:
-            done = False
-            if shadcn is not None:
-                try:
-                    shadcn.metric_card(label, value, description=desc or None, key=f"{key}_{i}")
-                    done = True
-                except Exception:  # noqa: BLE001
-                    done = False
-            if not done:
-                st.metric(label, value, help=desc or None)
+    """items: list of (label, value, description). Colour-coded cards: red for failures, amber for warnings, green for passes."""
+    cards = "".join(f'<div class="gga-kpi {_tone(lab, val)}"><div class="l">{html.escape(str(lab))}</div><div class="v">{html.escape(str(val))}</div>'
+                    f'<div class="d">{html.escape(str(desc or ""))}</div></div>' for lab, val, desc in items)
+    st.markdown(f'<div class="gga-kpis">{cards}</div>', unsafe_allow_html=True)
 
 
 def badges(items, key):

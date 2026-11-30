@@ -14,8 +14,13 @@ WEB = auth.is_web()
 if WEB:
     ui.require_login("Audit anything")  # on a hosted copy the server opens addresses only for signed-in staff
 
-ui.page_title("Audit anything", "Type what you want checked in your own words: a website, a Tag Manager container, a GA4 property, or whole accounts. "
-              "You get one structured report that goes from the page down to every container, variable, tag, hit and error.")
+st.markdown("""<div class="gga-ask"><div class="gga-eyebrow">Audit anything</div>
+<h2>What do you want to audit today?</h2>
+<div class="gga-sub">Describe it in your own words: a website, a Tag Manager container, a GA4 property, or whole accounts.
+You get one structured report from the page down to every container, variable, tag, hit and error.</div>
+<div class="gga-feats"><span class="gga-feat">Containers &amp; tags</span><span class="gga-feat">System variables</span><span class="gga-feat">dataLayer &amp; gtag.js</span>
+<span class="gga-feat">GA4 properties</span><span class="gga-feat">Load health</span><span class="gga-feat">CSP blocks</span><span class="gga-feat">Network errors</span>
+<span class="gga-feat">Console &amp; privacy</span></div></div>""", unsafe_allow_html=True)
 
 creds = ui.get_creds()
 
@@ -35,12 +40,14 @@ cols = st.columns(len(query.EXAMPLES))
 for i, ex in enumerate(query.EXAMPLES):
     cols[i].button(ex, key=f"ex_{i}", on_click=set_q, args=(ex,), width="stretch")
 with st.expander("Options"):
-    o1, o2, o3, o4 = st.columns(4)
+    o1, o2, o3, o4, o5 = st.columns(5)
     device_override = o1.selectbox("Device", ["as typed", "desktop", "mobile"])
     wait_s = o2.number_input("Wait for the page to settle (s)", 2, 30, 8)
     match_props = o3.checkbox("Match GA4 IDs to my properties", True, disabled=creds is None,
                               help="Needs sign-in. The first time it reads every GA4 stream you can open, which takes 1 to 2 minutes.")
-    save_hist = o4.checkbox("Save to history", True)
+    use_acct = o4.checkbox("Use my GTM account", False, disabled=creds is None,
+                           help="Shows container names and built-in variables for containers you own. Slower: it lists every container you can open first.")
+    save_hist = o5.checkbox("Save to history", True)
 
 
 # ------------------------------------------------------------------------------------------------ doing the work
@@ -49,6 +56,8 @@ def containers_for(cap_ids, auditor, status):
     out = {}
     sess = None
     gtm_rows = S.get("ask_gtm_rows")
+    if not use_acct:
+        auditor = None
     if auditor is not None and gtm_rows is None:
         status.write("Listing the Tag Manager containers you can open...")
         try:
@@ -258,7 +267,7 @@ if R["pages"]:
             show_page(p, str(i))
 
 if R["containers"]:
-    st.markdown("### Tag Manager containers")
+    st.markdown("### Containers")
     components.html(workflow.to_html(R["containers"]["root"], dict(when=R["when"])).decode("utf-8"), height=800, scrolling=True)
     downloads("containers", R["containers"]["root"], [], None, "cont")
 

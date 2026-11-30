@@ -729,21 +729,53 @@ def to_html(root, meta=None):
         return h + "</table>" + (f"<p class=meta>{t['more']} more rows not shown</p>" if t.get("more") else "")
 
     def render(n, depth=0):
-        body = "".join(f"<p><b>{html.escape(str(k))}:</b> {html.escape(str(v))}</p>" for k, v in n["facts"]) + tbl(n["table"]) + "".join(render(c, depth + 1) for c in n["children"])
-        head = (f'<span class="pill" style="background:{COLORS.get(n["status"], "#eee")}">{html.escape(n["status"])}</span> <b>{html.escape(n["title"])}</b>'
-                f' <small>{html.escape(n["summary"])}</small>')
+        body = "".join(f"<p class=fact><b>{html.escape(str(k))}</b><span>{html.escape(str(v))}</span></p>" for k, v in n["facts"]) + tbl(n["table"])             + "".join(render(c, depth + 1) for c in n["children"])
+        st_ = html.escape(n["status"])
+        head = (f'<span class="pill s-{st_}">{st_}</span><b class=t>{html.escape(n["title"])}</b>'
+                f'<span class=sm>{html.escape(n["summary"])}</span>')
         if not body:
             return f'<div class="leaf">{head}</div>'
         return f'<details{" open" if depth < 1 else ""}><summary>{head}</summary><div class="in">{body}</div></details>'
 
-    return (f"""<!doctype html><html><head><meta charset="utf-8"><title>{html.escape(root['title'])}</title><style>
-body{{font:14px system-ui,Segoe UI,Arial;margin:32px auto;max-width:1200px;color:#222;padding:0 16px}}h1{{margin:0 0 4px}}.meta{{color:#666}}
-details{{margin:4px 0}}summary{{cursor:pointer;padding:4px 0}}.in{{margin-left:18px;border-left:2px solid #e3e3e3;padding-left:12px}}.leaf{{margin:4px 0 4px 18px}}
-.pill{{padding:1px 8px;border-radius:10px;font-size:11px;font-weight:700}}small{{color:#666}}table{{border-collapse:collapse;width:100%;margin:6px 0;font-size:12px}}
-th,td{{border:1px solid #ddd;padding:3px 6px;text-align:left;vertical-align:top;word-break:break-word}}th{{background:#f4f4f4}}p{{margin:3px 0}}</style></head><body>
+    counts = collections.Counter()
+
+    def tally(n):
+        counts[n["status"]] += 1
+        for c in n["children"]:
+            tally(c)
+
+    for c in root["children"]:
+        tally(c)
+    chips = "".join(f'<span class="chip s-{k}"><i></i>{counts[k]} {k.title()}</span>' for k in ("FAIL", "WARN", "PASS", "INFO") if counts[k])
+    css = """
+:root{--bg:#fafafa;--card:#fff;--tx:#18181b;--mu:#71717a;--bd:#e4e4e7;--ac:#4f46e5;--hd:#f4f4f5}
+@media(prefers-color-scheme:dark){:root{--bg:#09090b;--card:#111113;--tx:#fafafa;--mu:#a1a1aa;--bd:#27272a;--ac:#818cf8;--hd:#18181b}}
+*{box-sizing:border-box}body{font:14px/1.5 Inter,system-ui,Segoe UI,Arial,sans-serif;margin:0;background:var(--bg);color:var(--tx)}
+.wrap{max-width:1240px;margin:0 auto;padding:20px 20px 48px}
+h1{font-size:22px;letter-spacing:-.02em;margin:0 0 4px}.meta{color:var(--mu);font-size:13px}
+.bar{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(8px);padding:12px 0;display:flex;gap:8px;flex-wrap:wrap;align-items:center;border-bottom:1px solid var(--bd);margin-bottom:12px}
+#q{flex:1 1 260px;padding:9px 12px;border:1px solid var(--bd);border-radius:10px;background:var(--card);color:var(--tx);font:inherit}
+#q:focus{outline:2px solid var(--ac);outline-offset:1px}
+button{padding:8px 12px;border:1px solid var(--bd);border-radius:10px;background:var(--card);color:var(--tx);font:inherit;cursor:pointer}button:hover{border-color:var(--ac);color:var(--ac)}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;border:1px solid var(--bd);background:var(--card)}
+.chip i{width:8px;height:8px;border-radius:50%;background:currentColor}
+.s-FAIL{--c:#dc2626}.s-WARN{--c:#d97706}.s-PASS{--c:#16a34a}.s-INFO{--c:#6b7280}.chip{color:var(--c)}
+details{margin:6px 0;border:1px solid var(--bd);border-radius:12px;background:var(--card)}
+details details{border-radius:10px;background:transparent}
+summary{cursor:pointer;padding:9px 12px;display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;list-style:none}
+summary::-webkit-details-marker{display:none}summary:before{content:"\\203A";color:var(--mu);font-size:16px;transition:transform .15s;width:10px}
+details[open]>summary:before{transform:rotate(90deg)}summary:hover{background:var(--hd);border-radius:12px}
+.in{padding:2px 12px 10px 22px;border-top:1px solid var(--bd)}.leaf{margin:4px 0;padding:6px 12px;display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;border-radius:10px}.leaf:hover{background:var(--hd)}
+.pill{padding:1px 8px;border-radius:999px;font-size:10.5px;font-weight:700;letter-spacing:.04em;color:var(--c);background:color-mix(in srgb,var(--c) 14%,transparent);border:1px solid color-mix(in srgb,var(--c) 35%,transparent)}
+.t{font-weight:600}.sm{color:var(--mu);font-size:12.5px}
+.fact{margin:2px 0;display:flex;gap:10px}.fact b{min-width:150px;color:var(--mu);font-weight:500}.fact span{word-break:break-word}
+table{border-collapse:separate;border-spacing:0;width:100%;margin:8px 0;font-size:12px;border:1px solid var(--bd);border-radius:10px;overflow:hidden}
+th,td{padding:5px 8px;text-align:left;vertical-align:top;word-break:break-word;border-bottom:1px solid var(--bd)}th{background:var(--hd);color:var(--mu);font-weight:600}tr:last-child td{border-bottom:0}
+"""
+    return (f"""<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{html.escape(root['title'])}</title><style>{css}</style></head><body><div class="wrap">
 <h1>{html.escape(root['title'])}</h1><div class="meta">{html.escape(meta.get('when', ''))} · {html.escape(root['summary'])}</div>
-<p><input id="q" placeholder="Search this report (a host, tag, event, error...)" style="width:60%;padding:6px"> <button onclick="ex(true)">Expand all</button> <button onclick="ex(false)">Collapse all</button></p>
-<div id="tree">{"".join(render(c) for c in root['children'])}</div>
+<div class="bar"><input id="q" placeholder="Search this report (a host, tag, event, error...)">{chips}<button onclick="ex(true)">Expand all</button><button onclick="ex(false)">Collapse all</button></div>
+<div id="tree">{"".join(render(c) for c in root['children'])}</div></div>
 <script>function ex(o){{document.querySelectorAll('details').forEach(d=>d.open=o)}}
 document.getElementById('q').addEventListener('input',function(){{var q=this.value.toLowerCase();
 document.querySelectorAll('#tree details,#tree .leaf').forEach(function(n){{n.style.display=(!q||n.textContent.toLowerCase().indexOf(q)>=0)?'':'none';
