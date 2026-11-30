@@ -21,7 +21,6 @@ div[data-testid="stAlert"] { border-radius:8px; border:1px solid var(--gga-bd); 
 button[kind="primary"], button[kind="primaryFormSubmit"] { background:var(--gga-ink); border:1px solid var(--gga-ink); color:#fff; font-weight:500; border-radius:999px; transition:opacity .12s, transform .12s; }
 button[kind="primary"]:hover, button[kind="primaryFormSubmit"]:hover { opacity:.86; transform:none; }
 button[kind="primary"] p, button[kind="primaryFormSubmit"] p { color:#fff; }
-@media (prefers-color-scheme: dark){ button[kind="primary"], button[kind="primaryFormSubmit"] { background:#fff; border-color:#fff; color:#000; } button[kind="primary"] p, button[kind="primaryFormSubmit"] p { color:#000; } }
 button[kind="secondary"], div[data-testid="stDownloadButton"] button { border-radius:999px; font-weight:500; border-color:var(--gga-bd); transition:border-color .12s; }
 button[kind="secondary"]:hover, div[data-testid="stDownloadButton"] button:hover { border-color:var(--gga-ink); }
 /* tabs */
@@ -76,3 +75,4 @@ footer, #MainMenu { visibility:hidden; }
 @media (max-width:640px){ .gga-ask,.gga-hero{padding:1.1rem} .gga-ask h2{font-size:1.5rem} }
 div[data-testid="stMarkdownContainer"] .gga-ask h2 { font-size:2.1rem; margin:0 0 .3rem; }
 div[data-testid="stMarkdownContainer"] .gga-hero h2 { font-size:1.9rem; margin:0 0 .35rem; }
+:root, .stApp { color-scheme: light; }

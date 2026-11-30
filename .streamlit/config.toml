@@ -5,22 +5,14 @@ enableXsrfProtection = true
 [browser]
 gatherUsageStats = false
 
-# Modern, calm look (shadcn-style zinc and indigo). Light and dark follow the visitor's system setting.
+# Vercel-inspired light theme. Always light, even when the visitor's system is in dark mode.
 [theme]
+base = "light"
 primaryColor = "#171717"
+backgroundColor = "#ffffff"
+secondaryBackgroundColor = "#fafafa"
+textColor = "#171717"
+borderColor = "#ebebeb"
 baseRadius = "0.5rem"
 font = "sans serif"
 showWidgetBorder = true
-
-[theme.light]
-backgroundColor = "#ffffff"
-secondaryBackgroundColor = "#f4f4f5"
-textColor = "#09090b"
-borderColor = "#e4e4e7"
-
-[theme.dark]
-backgroundColor = "#000000"
-secondaryBackgroundColor = "#0a0a0a"
-textColor = "#fafafa"
-borderColor = "#27272a"
-primaryColor = "#ededed"

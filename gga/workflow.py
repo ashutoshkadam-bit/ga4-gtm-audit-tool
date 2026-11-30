@@ -748,8 +748,7 @@ def to_html(root, meta=None):
         tally(c)
     chips = "".join(f'<span class="chip s-{k}"><i></i>{counts[k]} {k.title()}</span>' for k in ("FAIL", "WARN", "PASS", "INFO") if counts[k])
     css = """
-:root{--bg:#fafafa;--card:#fff;--tx:#171717;--mu:#71717a;--bd:#ebebeb;--ac:#0070f3;--hd:#f4f4f5}
-@media(prefers-color-scheme:dark){:root{--bg:#000;--card:#0a0a0a;--tx:#fafafa;--mu:#a1a1aa;--bd:#2a2a2a;--ac:#52a8ff;--hd:#18181b}}
+:root{color-scheme:light;--bg:#fafafa;--card:#fff;--tx:#171717;--mu:#71717a;--bd:#ebebeb;--ac:#0070f3;--hd:#f4f4f5}
 *{box-sizing:border-box}body{font:14px/1.5 Inter,system-ui,Segoe UI,Arial,sans-serif;margin:0;background:var(--bg);color:var(--tx)}
 .wrap{max-width:1240px;margin:0 auto;padding:20px 20px 48px}
 h1{font-size:22px;letter-spacing:-.02em;margin:0 0 4px}.meta{color:var(--mu);font-size:13px}
