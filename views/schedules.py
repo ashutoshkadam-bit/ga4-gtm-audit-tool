@@ -19,6 +19,9 @@ if store.mode == "session":
               "The admin sets GGA_DATABASE_URL (see DEPLOY.md) and reboots the app.", "info")
     st.stop()
 
+if S.get("sched_notice"):
+    st.success(S.pop("sched_notice"))
+
 tab_list, tab_new, tab_how = st.tabs(["My schedules", "New schedule", "How it runs"])
 
 
@@ -95,7 +98,8 @@ with tab_new:
             else:
                 try:
                     schedule.create(store, me, ui.email(), creds, name, frequency, accounts, only, days, data_checks, hook, mail, always)
-                    st.success("Schedule created. It runs at the next automatic run, or use Run now in My schedules.")
+                    S["sched_notice"] = "Schedule created. It runs at the next automatic run, or use Run now in My schedules."
+                    st.rerun()  # so the list above shows the new schedule straight away
                 except schedule.ScheduleError as e:
                     ui.notice("Could not create the schedule", str(e), "warn")
 
