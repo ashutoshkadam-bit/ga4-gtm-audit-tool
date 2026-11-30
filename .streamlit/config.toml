@@ -7,8 +7,8 @@ gatherUsageStats = false
 
 # Modern, calm look (shadcn-style zinc and indigo). Light and dark follow the visitor's system setting.
 [theme]
-primaryColor = "#4f46e5"
-baseRadius = "0.6rem"
+primaryColor = "#171717"
+baseRadius = "0.5rem"
 font = "sans serif"
 showWidgetBorder = true
 
@@ -19,8 +19,8 @@ textColor = "#09090b"
 borderColor = "#e4e4e7"
 
 [theme.dark]
-backgroundColor = "#09090b"
-secondaryBackgroundColor = "#18181b"
+backgroundColor = "#000000"
+secondaryBackgroundColor = "#0a0a0a"
 textColor = "#fafafa"
 borderColor = "#27272a"
-primaryColor = "#818cf8"
+primaryColor = "#ededed"

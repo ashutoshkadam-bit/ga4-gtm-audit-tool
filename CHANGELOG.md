@@ -9,6 +9,7 @@
   console errors, privacy and performance. It can be searched, expanded and downloaded as HTML, Markdown outline or CSV.
 - Page capture now records CSP violations, the reason a request was blocked and whether the dataLayer existed before the container.
 - New **Detailed summary** beside every Summary (Ask, GA4 & GTM audit, Page audit) and inside the HTML report: what was audited, how scoring works, health of every item, each problem with what it is, what was found and how to fix it, what is working, what could not be checked, and the limits. Downloadable as Markdown.
+- Restyled after the Vercel design system (ink on white, hairline borders, Geist type, pill buttons, mesh-gradient accent).
 - New look: modern theme (gradient hero, colour-coded metric cards, pill buttons, glass header with version), a redesigned searchable report with status chips and dark mode.
 - Looking up your own GTM account for container names is now an option (it is slow), off by default.
 - The new checks have guides in the Guides page and are included in History.

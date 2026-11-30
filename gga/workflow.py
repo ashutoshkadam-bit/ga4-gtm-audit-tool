@@ -748,8 +748,8 @@ def to_html(root, meta=None):
         tally(c)
     chips = "".join(f'<span class="chip s-{k}"><i></i>{counts[k]} {k.title()}</span>' for k in ("FAIL", "WARN", "PASS", "INFO") if counts[k])
     css = """
-:root{--bg:#fafafa;--card:#fff;--tx:#18181b;--mu:#71717a;--bd:#e4e4e7;--ac:#4f46e5;--hd:#f4f4f5}
-@media(prefers-color-scheme:dark){:root{--bg:#09090b;--card:#111113;--tx:#fafafa;--mu:#a1a1aa;--bd:#27272a;--ac:#818cf8;--hd:#18181b}}
+:root{--bg:#fafafa;--card:#fff;--tx:#171717;--mu:#71717a;--bd:#ebebeb;--ac:#0070f3;--hd:#f4f4f5}
+@media(prefers-color-scheme:dark){:root{--bg:#000;--card:#0a0a0a;--tx:#fafafa;--mu:#a1a1aa;--bd:#2a2a2a;--ac:#52a8ff;--hd:#18181b}}
 *{box-sizing:border-box}body{font:14px/1.5 Inter,system-ui,Segoe UI,Arial,sans-serif;margin:0;background:var(--bg);color:var(--tx)}
 .wrap{max-width:1240px;margin:0 auto;padding:20px 20px 48px}
 h1{font-size:22px;letter-spacing:-.02em;margin:0 0 4px}.meta{color:var(--mu);font-size:13px}
@@ -759,7 +759,7 @@ h1{font-size:22px;letter-spacing:-.02em;margin:0 0 4px}.meta{color:var(--mu);fon
 button{padding:8px 12px;border:1px solid var(--bd);border-radius:10px;background:var(--card);color:var(--tx);font:inherit;cursor:pointer}button:hover{border-color:var(--ac);color:var(--ac)}
 .chip{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;border:1px solid var(--bd);background:var(--card)}
 .chip i{width:8px;height:8px;border-radius:50%;background:currentColor}
-.s-FAIL{--c:#dc2626}.s-WARN{--c:#d97706}.s-PASS{--c:#16a34a}.s-INFO{--c:#6b7280}.chip{color:var(--c)}
+.s-FAIL{--c:#ee0000}.s-WARN{--c:#f5a623}.s-PASS{--c:#0070f3}.s-INFO{--c:#6b7280}.chip{color:var(--c)}
 details{margin:6px 0;border:1px solid var(--bd);border-radius:12px;background:var(--card)}
 details details{border-radius:10px;background:transparent}
 summary{cursor:pointer;padding:9px 12px;display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;list-style:none}
