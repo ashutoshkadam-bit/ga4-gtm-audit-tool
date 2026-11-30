@@ -79,5 +79,5 @@ def test_detailed_summary_explains_every_section():
     for part in ("1. What was audited", "2. Health of every item", "3. Every problem, explained", "4. What is working", "8. Method and limits", "How scoring works"):
         assert part in md
     assert d["problems"] and d["problems"][0]["status"] == "FAIL" and "What was found" in md
-    assert "<details>" in report.detailed_html(d) and b"Detailed summary" in report.to_html(F, dict(title="t"))
+    assert "<details" not in report.detailed_html(d) and "How to fix it" in report.detailed_html(d) and b"Detailed summary" in report.to_html(F, dict(title="t"))
     assert "No findings" in report.detailed_markdown(report.detailed_summary([]))

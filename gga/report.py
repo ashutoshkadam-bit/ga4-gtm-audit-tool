@@ -245,11 +245,11 @@ def detailed_html(d):
     for n, p in enumerate(d["problems"], 1):
         li = "".join(f"<li>{e(x['entity'])}" + (f" ({e(x['account'])})" if x["account"] else "") + (f": {e(x['detail'])}" if x["detail"] else "") + "</li>"
                      for x in p["examples"])
-        h += (f"<details><summary>3.{n} {e(p['check'])} <small>({p['status']}: {_counts(p)} of {p['total']})</small></summary>"
+        h += (f"<div class=\"prob\"><h4>3.{n} {e(p['check'])} <small>({p['status']}: {_counts(p)} of {p['total']})</small></h4>"
               f"<p><b>Result.</b> {e(STATUS_TEXT[p['status']])}</p>" + (f"<p><b>What it is and why it matters.</b> {e(p['why'])}</p>" if p["why"] else "")
               + f"<p><b>What was found.</b></p><ul>{li}" + (f"<li>...and {p['more']} more</li>" if p["more"] else "") + "</ul>"
               + (f"<p><b>How to fix it.</b> {e(p['fix'])}</p>" if p["fix"] else "")
-              + (f'<p><b>Read more:</b> <a href="{e(p["source"][1])}">{e(p["source"][0])}</a></p>' if p["source"] else "") + "</details>")
+              + (f'<p><b>Read more:</b> <a href="{e(p["source"][1])}">{e(p["source"][0])}</a></p>' if p["source"] else "") + "</div>")
     h += "<h3>4. What is working</h3><ul>" + "".join(f"<li><b>{e(p['check'])}</b>: passed on {p['items']} item(s)</li>" for p in d["passing"]) + "</ul>"
     if d["blocked"]:
         h += ("<h3>5. What could not be checked</h3><ul>"
@@ -383,7 +383,7 @@ h1{{margin:0 0 4px}}h2{{margin-top:32px;border-bottom:1px solid #ddd;padding-bot
 .kpi b{{display:block;font-size:26px}}table{{border-collapse:collapse;width:100%;margin:8px 0;font-size:13px}}
 th,td{{border:1px solid #ddd;padding:4px 8px;text-align:left;vertical-align:top}}th{{background:#f4f4f4}}
 details{{margin:6px 0}}summary{{cursor:pointer;font-weight:600;padding:4px 0}}small{{color:#666;font-weight:400}}
-.meta{{color:#666}}</style></head><body>
+.meta{{color:#666}}.prob{{margin:10px 0;padding-top:6px;border-top:1px solid #eee;break-inside:avoid}}h4{{margin:6px 0}}@media print{{details>*{{display:block!important}}}}</style></head><body>
 <h1>{html.escape(meta.get('title', 'GA4 & GTM audit'))}</h1>
 <div class="meta">{datetime.date.today():%d %b %Y} · run by {html.escape(meta.get('user', ''))} · {html.escape(meta.get('scope_text', ''))}</div>
 <div class="kpis">{kpi}</div><p>{len(ents)} properties and containers audited, {len(findings)} checks run.</p>
@@ -397,4 +397,4 @@ details{{margin:6px 0}}summary{{cursor:pointer;font-weight:600;padding:4px 0}}sm
 <h2>All warnings and failures by account</h2>{detail}
 <p class="meta">Score = 100 minus 20 per fail, 5 per warn or error. Read-only audit of live GTM versions and the last
 {meta.get('days', 30)} days of GA4 data. GA4 internal traffic filters cannot be read through Google's API.</p>
-</body></html>""".encode("utf-8")
+<script>function oa(){{document.querySelectorAll('details').forEach(function(d){{d.open=true}})}}window.addEventListener('beforeprint',oa);</script></body></html>""".encode("utf-8")

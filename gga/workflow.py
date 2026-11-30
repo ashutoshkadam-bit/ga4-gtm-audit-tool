@@ -778,7 +778,7 @@ th,td{padding:5px 8px;text-align:left;vertical-align:top;word-break:break-word;b
 <script>function ex(o){{document.querySelectorAll('details').forEach(d=>d.open=o)}}
 document.getElementById('q').addEventListener('input',function(){{var q=this.value.toLowerCase();
 document.querySelectorAll('#tree details,#tree .leaf').forEach(function(n){{n.style.display=(!q||n.textContent.toLowerCase().indexOf(q)>=0)?'':'none';
-if(q&&n.tagName==='DETAILS'&&n.textContent.toLowerCase().indexOf(q)>=0)n.open=true}})}})</script></body></html>""").encode("utf-8")
+if(q&&n.tagName==='DETAILS'&&n.textContent.toLowerCase().indexOf(q)>=0)n.open=true}})}});window.addEventListener('beforeprint',function(){{ex(true)}});</script></body></html>""").encode("utf-8")
 
 
 def to_rows(n, path=""):
