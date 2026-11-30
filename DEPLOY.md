@@ -154,3 +154,15 @@ private or internal networks, including requests the page itself makes.
 - Everyone shares the Google Cloud project's API quota. Ordinary use is far inside the limits.
 - Audit results exist only in the person's browser session. Downloads (Excel, HTML, CSV) are generated on request
   and nothing is stored on the server.
+
+## Pages that block the hosted audit (optional remote browser)
+
+Some sites refuse visits from cloud servers (their bot protection judges the data-centre address, whatever the browser says). Options, best first:
+
+1. **Chrome extension capture**: records the page in your own browser while you browse. It cannot be blocked because it is a real visit.
+2. **Run the tool on your own computer** with *Use my own Chrome* on the Audit anything or Page audit page.
+3. **A remote browser service** you pay for and trust (for example [Browserless](https://github.com/browserless/browserless), self-hosted or in their cloud, or any provider that gives a Chrome DevTools / websocket address). Add the address as the secret `GGA_REMOTE_BROWSER`
+   (for example `wss://your-provider.example/?token=...`). Hosted audits then use that provider's browser; if it does not answer, the server's own browser is used.
+4. **Ask the site owner** to allow the audit machine in the site's bot rules.
+
+The tool does not try to defeat CAPTCHAs or challenge pages. When a site still blocks, the report shows a *Bot protection* warning instead of a wrong result.

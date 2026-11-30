@@ -14,6 +14,7 @@
 - Cleaner results: the Audit anything hero collapses to a compact search once results show, results are numbered sections with an On this page row, and content is narrower and calmer.
 - The audit browser now presents as an ordinary Chrome instead of HeadlessChrome (matching user agent and client hints, real Chrome or Edge when installed) and can adopt your own browser's user agent and language (Look like my browser). When a site's bot protection still answers with a challenge or 403, a new Bot protection finding says so instead of reporting the challenge page as the site.
 - Use my own Chrome (optional, local runs): the audit can open a tab in your real Chrome through its debugging port, so sites see your own address, cookies and browser. Verified on a bank site that loads fully this way.
+- Optional remote browser for the hosted audit: set the secret GGA_REMOTE_BROWSER to a provider's DevTools or websocket address (see DEPLOY.md) and hosted audits run in that browser, falling back to the server's own browser if it does not answer.
 - New look: modern theme (gradient hero, colour-coded metric cards, pill buttons, glass header with version), a redesigned searchable report with status chips and dark mode.
 - Looking up your own GTM account for container names is now an option (it is slow), off by default.
 - The new checks have guides in the Guides page and are included in History.

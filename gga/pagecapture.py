@@ -120,6 +120,15 @@ def ua_metadata(ua):
                 fullVersion=full, platform=plat, platformVersion="10.0.0", architecture="x86", model="", mobile="Mobile" in ua, bitness="64", wow64=False)
 
 
+def remote_browser_url():
+    """The admin's remote browser address (GGA_REMOTE_BROWSER, kept as a secret), or empty. Never taken from the page or the visitor."""
+    try:
+        from . import auth
+        return (auth._cfg("GGA_REMOTE_BROWSER") or "").strip()  # noqa: SLF001
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 def find_system_browser():
     """A Chromium-based browser already installed on this machine (used when Playwright's own is missing)."""
     cands = [os.environ.get("GGA_BROWSER_PATH", "")]
@@ -207,6 +216,20 @@ def capture(url, device="desktop", wait_s=8, scroll=True, consent="none", timeou
             raise BrowserUnavailable("Your own Chrome can only be reached on this computer (localhost).")
     with sync_playwright() as p:
         lang = (accept_language or "").strip() or "en-US,en;q=0.9"
+        remote = "" if attached else remote_browser_url()
+        browser = None
+        if remote:  # a browser run by a provider the admin chose (a CDP or websocket address kept as a secret)
+            try:
+                browser = p.chromium.connect_over_cdp(remote, timeout=30000)
+                ctx = browser.contexts[0] if browser.contexts else browser.new_context(locale=lang.split(",")[0].split(";")[0].strip() or "en-US")
+                ctx.add_init_script(INIT_SCRIPT)
+                page = ctx.new_page()
+                ua_wanted = ""
+                progress("Using the remote browser service")
+            except Exception as e:  # noqa: BLE001
+                log.exception("remote_browser_failed", e)
+                browser = None
+                progress("The remote browser service did not answer, using this server's own browser")
         if attached:  # the person's own running Chrome: their real profile, address, fingerprint and cookies
             try:
                 browser = p.chromium.connect_over_cdp(attach_url if "//" in attach_url else "http://" + attach_url)
@@ -216,7 +239,7 @@ def capture(url, device="desktop", wait_s=8, scroll=True, consent="none", timeou
             ctx.add_init_script(INIT_SCRIPT)
             page = ctx.new_page()
             ua_wanted = ""
-        else:
+        elif browser is None:
             browser = launch_browser(p)
             kw = dict(locale=lang.split(",")[0].split(";")[0].strip() or "en-US", timezone_id="Asia/Kolkata")
             if device == "mobile":
@@ -247,10 +270,11 @@ def capture(url, device="desktop", wait_s=8, scroll=True, consent="none", timeou
                 return route.continue_() if host_ok[h] else route.abort("blockedbyclient")
             page.route("**/*", guard)
 
+        external = attached or bool(remote and browser is not None)
         cdp = ctx.new_cdp_session(page)
         cdp.send("Network.enable")
         try:  # make the client hints agree with the user agent (headless Chromium otherwise sends "HeadlessChrome"); a real Chrome needs none
-            if not attached:
+            if not external:
                 cdp.send("Emulation.setUserAgentOverride", dict(userAgent=ua_wanted or ua, acceptLanguage=lang, userAgentMetadata=ua_metadata(ua_wanted or ua)))
         except Exception:  # noqa: BLE001
             pass

@@ -213,3 +213,11 @@ def test_own_chrome_can_only_be_reached_on_this_computer():
     from gga import pagecapture
     with pytest.raises(pagecapture.BrowserUnavailable):
         pagecapture.capture("https://example.com", attach_url="http://203.0.113.5:9222")
+
+
+def test_remote_browser_address_comes_only_from_the_admin_secret(monkeypatch):
+    from gga import pagecapture
+    monkeypatch.delenv("GGA_REMOTE_BROWSER", raising=False)
+    assert pagecapture.remote_browser_url() == ""
+    monkeypatch.setenv("GGA_REMOTE_BROWSER", " wss://browser.example/?token=x ")
+    assert pagecapture.remote_browser_url() == "wss://browser.example/?token=x"
