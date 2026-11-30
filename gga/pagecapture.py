@@ -101,6 +101,25 @@ _install_tried = {"done": False}
 _LAUNCH_ARGS = ["--no-sandbox", "--disable-dev-shm-usage", "--disable-blink-features=AutomationControlled"]
 
 
+def realistic_user_agent(browser_version="", user_agent=""):
+    """A normal desktop Chrome user agent. Headless Chromium announces itself as HeadlessChrome, which many sites treat as a robot;
+    a real visitor's browser says Chrome. A Chrome-based user agent from the person's own browser is used as given."""
+    if user_agent and "Chrome/" in user_agent and "Headless" not in user_agent:
+        return user_agent
+    major = (browser_version or "131").split(".")[0] or "131"
+    return f"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{major}.0.0.0 Safari/537.36"
+
+
+def ua_metadata(ua):
+    """Client hints (sec-ch-ua) that match the user agent, so the two do not contradict each other."""
+    m = re.search(r"Chrome/(\d+)\.(\d+)\.(\d+)\.(\d+)", ua)
+    major = m.group(1) if m else "131"
+    full = ".".join(m.groups()) if m else f"{major}.0.0.0"
+    plat = "Windows" if "Windows" in ua else "macOS" if "Mac OS X" in ua else "Android" if "Android" in ua else "Linux"
+    return dict(brands=[dict(brand="Chromium", version=major), dict(brand="Google Chrome", version=major), dict(brand="Not_A Brand", version="24")],
+                fullVersion=full, platform=plat, platformVersion="10.0.0", architecture="x86", model="", mobile="Mobile" in ua, bitness="64", wow64=False)
+
+
 def find_system_browser():
     """A Chromium-based browser already installed on this machine (used when Playwright's own is missing)."""
     cands = [os.environ.get("GGA_BROWSER_PATH", "")]
@@ -117,6 +136,12 @@ def launch_browser(p):
     last = ""
     if os.environ.get("GGA_TEST_NO_BROWSER"):  # lets tests rehearse a server without a browser
         raise BrowserUnavailable("A browser is not available on this server, so the full page audit cannot run here.")
+    real = find_system_browser()
+    if real and any(n in real.lower() for n in ("chrome", "msedge")) and "chromium" not in real.lower():  # a real Chrome or Edge looks most like a visitor
+        try:
+            return p.chromium.launch(executable_path=real, headless=True, args=_LAUNCH_ARGS)
+        except Exception as e:  # noqa: BLE001
+            last = str(e)
     for attempt in range(2):
         try:
             return p.chromium.launch(headless=True, args=_LAUNCH_ARGS)
@@ -162,7 +187,7 @@ def _globals_to_probe():
 
 
 def capture(url, device="desktop", wait_s=8, scroll=True, consent="none", timeout_s=60, allow_private=False,
-            progress=lambda msg: None):
+            progress=lambda msg: None, user_agent="", accept_language=""):
     """Loads url and returns a capture dict. consent: 'none' or 'accept' (also test behaviour after clicking accept)."""
     from playwright.sync_api import TimeoutError as PWTimeout, sync_playwright
 
@@ -177,11 +202,15 @@ def capture(url, device="desktop", wait_s=8, scroll=True, consent="none", timeou
 
     with sync_playwright() as p:
         browser = launch_browser(p)
-        kw = dict(locale="en-US", timezone_id="Asia/Kolkata")
+        lang = (accept_language or "").strip() or "en-US,en;q=0.9"
+        kw = dict(locale=lang.split(",")[0].split(";")[0].strip() or "en-US", timezone_id="Asia/Kolkata")
         if device == "mobile":
             kw.update(p.devices["Pixel 7"])
+            ua_wanted = kw.get("user_agent", "")
         else:
-            kw.update(viewport={"width": 1366, "height": 800})
+            ua_wanted = realistic_user_agent(getattr(browser, "version", ""), user_agent)
+            kw.update(viewport={"width": 1366, "height": 800}, user_agent=ua_wanted)
+        kw["extra_http_headers"] = {"Accept-Language": lang}
         ctx = browser.new_context(**kw)
         ctx.add_init_script(INIT_SCRIPT)
         page = ctx.new_page()
@@ -205,6 +234,10 @@ def capture(url, device="desktop", wait_s=8, scroll=True, consent="none", timeou
 
         cdp = ctx.new_cdp_session(page)
         cdp.send("Network.enable")
+        try:  # make the client hints agree with the user agent (headless Chromium otherwise sends "HeadlessChrome")
+            cdp.send("Emulation.setUserAgentOverride", dict(userAgent=ua_wanted or ua, acceptLanguage=lang, userAgentMetadata=ua_metadata(ua_wanted or ua)))
+        except Exception:  # noqa: BLE001
+            pass
 
         def rel(ts):
             if state["t0"] is None:

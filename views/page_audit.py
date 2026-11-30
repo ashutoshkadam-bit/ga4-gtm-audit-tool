@@ -6,7 +6,7 @@ import json
 import pandas as pd
 import streamlit as st
 
-from gga import auth, knowledge, log, pageanalysis, pagecapture, report, site, techdb, ui
+from gga import auth, knowledge, log, pageanalysis, pagecapture, report, site, techdb, ui, workflow
 
 S = st.session_state
 WEB = auth.is_web()
@@ -49,6 +49,7 @@ with tab_run:
     allow_private = False
     if not WEB:
         allow_private = st.checkbox("Allow local or internal addresses (this computer only)", False)
+    like_me = st.checkbox("Look like my browser", True, help="The audit's browser uses your own browser's user agent and language, so sites treat it like a normal visit instead of a robot.")
     save_hist = st.checkbox("Save results to history", True, help="Lets you compare this page with later audits on the History page.")
     if st.button("Run page audit", type="primary", disabled=not urls_text.strip()):
         urls = [u for u in urls_text.splitlines() if u.strip()][:5]
@@ -60,9 +61,11 @@ with tab_run:
                         raise pagecapture.BrowserUnavailable("The browser engine is not installed on this copy of the tool.")
                     cap = pagecapture.capture(u, device=device, wait_s=wait_s, scroll=scroll,
                                               consent="accept" if consent else "none", allow_private=allow_private,
-                                              progress=lambda m: stat.write(m))
+                                              progress=lambda m: stat.write(m),
+                                              user_agent=ui.browser_identity()[0] if like_me else "",
+                                              accept_language=ui.browser_identity()[1] if like_me else "")
                     an = pageanalysis.analyze(cap)
-                    runs.append(dict(cap=cap, an=an, findings=pageanalysis.to_findings(cap, an)))
+                    runs.append(dict(cap=cap, an=an, findings=pageanalysis.to_findings(cap, an) + workflow.extra_findings(cap, an)))
                     log.event("page_audit", host=an["page_host"], requests=len(cap["requests"]), seconds=cap.get("seconds"),
                               user=log.who(S.get("email", "")))
                     stat.update(label=f"Done: {u}", state="complete")

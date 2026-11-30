@@ -187,3 +187,22 @@ def test_query_account_audits():
 
 def test_query_with_nothing_actionable_is_empty():
     assert query.parse("")["empty"] and query.parse("hello there")["empty"]
+
+
+# ---------------------------------------------------------------- bot protection and browser identity
+def test_bot_challenge_pages_are_reported_not_hidden():
+    cap = make_capture([doc_request(status=403)], status=403, title="Just a moment...", doc_headers={"server": "cloudflare", "cf-mitigated": "challenge"})
+    an = pageanalysis.analyze(cap)
+    f = {x["check"]: x for x in workflow.extra_findings(cap, an)}
+    assert f["Bot protection"]["status"] == "WARN" and "Cloudflare" in f["Bot protection"]["detail"]
+    assert workflow.bot_block(page()) == ""
+
+
+def test_user_agent_never_says_headless_and_hints_match():
+    from gga import pagecapture
+    ua = pagecapture.realistic_user_agent("131.0.6778.33", "Mozilla/5.0 HeadlessChrome/131")
+    assert "Headless" not in ua and "Chrome/131" in ua
+    own = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.6723.58 Safari/537.36"
+    assert pagecapture.realistic_user_agent("131.0", own) == own
+    meta = pagecapture.ua_metadata(own)
+    assert meta["platform"] == "macOS" and meta["brands"][1]["version"] == "130" and not meta["mobile"]

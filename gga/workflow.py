@@ -645,15 +645,39 @@ def build_containers(containers, title="Tag Manager containers", findings=None, 
 
 
 # ------------------------------------------------------------------------------------------------------------ extra findings
+BOT_TITLES = ("just a moment", "attention required", "access denied", "are you a robot", "verify you are human", "pardon our interruption",
+              "checking your browser", "request blocked", "unusual traffic", "security check", "human verification")
+
+
+def bot_block(cap):
+    """A sentence when the site answered with a bot challenge or block instead of the real page, else an empty string."""
+    h = {str(k).lower(): str(v).lower() for k, v in (cap.get("doc_headers") or {}).items()}
+    title = (cap.get("title") or "").lower()
+    status = cap.get("status") or 0
+    vendor = ("Cloudflare" if "cf-mitigated" in h or "cloudflare" in h.get("server", "") else "Akamai" if "akamai" in h.get("server", "") or "x-akamai" in " ".join(h)
+              else "DataDome" if "datadome" in " ".join(h) else "Imperva" if "x-iinfo" in h or "incapsula" in " ".join(h) else "PerimeterX" if "px-" in " ".join(h) else "")
+    challenged = "cf-mitigated" in h or any(t in title for t in BOT_TITLES) or status in (403, 429)
+    if not challenged:
+        return ""
+    who = f" ({vendor})" if vendor else ""
+    return (f"The site answered with {'HTTP ' + str(status) if status else 'a challenge page'}{who}, which usually means its bot protection judged this "
+            "visit to be automated. What follows may not match what real visitors get. Allow this audit machine in the site's bot rules, or run the tool "
+            "from your own computer with Look like my browser switched on.")
+
+
 def extra_findings(cap, an, containers=None, runtime_known=True):
     """Findings for the new checks (CSP, failures by cause, container start, dataLayer order), to join the standard page findings."""
     out, host, final = [], an["page_host"], cap.get("final_url") or cap.get("url", "")
     reqs = cap.get("requests", [])
-    if cap.get("nav_error") or (cap.get("status") or 0) >= 400 or not reqs:
-        return out
 
     def A(check, status, detail=""):
         out.append(dict(scope="PAGE", account=host, entity=final, entity_id=host, check=check, status=status, detail=str(detail)[:500]))
+
+    block = bot_block(cap)
+    if block:
+        A("Bot protection", "WARN", block)
+    if cap.get("nav_error") or (cap.get("status") or 0) >= 400 or not reqs:
+        return out
 
     csp = cap.get("csp", [])
     csp_net = [r for r in reqs if (r.get("blocked_reason") or "").lower() == "csp"]

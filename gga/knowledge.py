@@ -226,6 +226,12 @@ GUIDES.update({
         why="Grouping failures by cause shows whether a problem is a typo (404), a server fault (5xx), a blocked address (CSP, CORS, an extension) "
             "or a network problem (DNS, certificate, timeout), and each one is fixed in a different place.",
         fix="Fix the groups marked as warnings first: CSP and CORS blocks, server errors and anything that carries tracking."),
+    "Bot protection": dict(
+        why="Some sites run a service that challenges or blocks visits it thinks are automated. If it blocks the audit, the report describes the challenge page, not the "
+            "real site, so missing tags or CSP findings may be wrong. The audit reports this instead of trying to get around it.",
+        fix="Ask the site owner to allow the audit machine's address or user agent in the bot rules, or run the tool on your own computer with Look like my browser on, "
+            "or capture the page with the Chrome extension while you are browsing normally.",
+        source=("Cloudflare: Challenge pages", "https://developers.cloudflare.com/cloudflare-challenges/")),
     "Tracking requests failing": dict(
         why="An analytics, advertising or tag-manager request that does not complete means events or tags are lost for real visitors too.",
         fix="Open the Network section's failure group for the cause. Common ones are a Content Security Policy block, a wrong or retired address, "

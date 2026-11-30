@@ -45,7 +45,7 @@ if not HAS_RESULT:
     for i, ex in enumerate(query.EXAMPLES):
         cols[i].button(ex, key=f"ex_{i}", on_click=set_q, args=(ex,), width="stretch")
 with st.expander("Options"):
-    o1, o2, o3, o4, o5 = st.columns(5)
+    o1, o2, o3, o4, o5, o6 = st.columns(6)
     device_override = o1.selectbox("Device", ["as typed", "desktop", "mobile"])
     wait_s = o2.number_input("Wait for the page to settle (s)", 2, 30, 8)
     match_props = o3.checkbox("Match GA4 IDs to my properties", True, disabled=creds is None,
@@ -53,6 +53,7 @@ with st.expander("Options"):
     use_acct = o4.checkbox("Use my GTM account", False, disabled=creds is None,
                            help="Shows container names and built-in variables for containers you own. Slower: it lists every container you can open first.")
     save_hist = o5.checkbox("Save to history", True)
+    like_me = o6.checkbox("Look like my browser", True, help="The audit's browser uses your own browser's user agent and language, so sites treat it like a normal visit instead of a robot.")
 
 
 # ------------------------------------------------------------------------------------------------ doing the work
@@ -119,7 +120,8 @@ def run_page(url, plan, auditor):
     with st.status(f"Auditing {url}", expanded=True) as status:
         try:
             cap = pagecapture.capture(url, device=device, wait_s=wait_s, scroll=True, consent="accept" if plan["consent"] else "none",
-                                      allow_private=False if WEB else False, progress=lambda m: status.write(m))
+                                      allow_private=False if WEB else False, progress=lambda m: status.write(m),
+                                      user_agent=ui.browser_identity()[0] if like_me else "", accept_language=ui.browser_identity()[1] if like_me else "")
         except pagecapture.BrowserUnavailable:
             status.write("No browser is available on this server, so a limited check runs instead (page HTML and the published containers).")
             lim = site.scan_url(url, known_containers=None, known_ga4=None)

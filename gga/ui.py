@@ -239,3 +239,12 @@ def toc(items):
     """An 'On this page' row of anchor links."""
     links = "".join(f'<a href="#{a}">{html.escape(t)}</a>' for a, t in items)
     st.markdown(f'<div class="gga-toc"><span>On this page</span>{links}</div>', unsafe_allow_html=True)
+
+
+def browser_identity():
+    """The visitor's own browser user agent and language, read from the request, so the audit can present itself like their browser."""
+    try:
+        h = st.context.headers
+        return (h.get("User-Agent") or "", h.get("Accept-Language") or "")
+    except Exception:  # noqa: BLE001
+        return "", ""
