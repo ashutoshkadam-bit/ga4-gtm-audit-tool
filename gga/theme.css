@@ -76,3 +76,18 @@ footer, #MainMenu { visibility:hidden; }
 div[data-testid="stMarkdownContainer"] .gga-ask h2 { font-size:2.1rem; margin:0 0 .3rem; }
 div[data-testid="stMarkdownContainer"] .gga-hero h2 { font-size:1.9rem; margin:0 0 .35rem; }
 :root, .stApp { color-scheme: light; }
+/* structured results */
+.gga-sec { display:flex; gap:.8rem; align-items:flex-start; margin:2rem 0 .8rem; padding-top:1rem; border-top:1px solid var(--gga-bd); }
+.gga-num { font-family:'Geist Mono',ui-monospace,monospace; font-size:.72rem; font-weight:500; padding:.15rem .5rem; border-radius:999px; border:1px solid var(--gga-bd); margin-top:.35rem; }
+.gga-sect { font-size:1.35rem; font-weight:600; letter-spacing:-.04em; line-height:1.3; }
+.gga-secsub { font-size:.88rem; opacity:.65; }
+.gga-toc { display:flex; flex-wrap:wrap; gap:.4rem; align-items:center; margin:.6rem 0 .2rem; font-size:.8rem; }
+.gga-toc span { font-family:'Geist Mono',ui-monospace,monospace; text-transform:uppercase; letter-spacing:.06em; opacity:.55; margin-right:.3rem; font-size:.68rem; }
+.gga-toc a { padding:.2rem .7rem; border-radius:999px; border:1px solid var(--gga-bd); color:inherit; text-decoration:none; font-weight:500; }
+.gga-toc a:hover { border-color:var(--gga-ink); }
+/* tighter, calmer chrome */
+.block-container { max-width:1120px; }
+.gga-brand { font-size:1rem; }
+div[data-testid="stVerticalBlock"] { gap:.75rem; }
+.gga-page { padding-bottom:.7rem; }
+.gga-page h1 { font-size:1.6rem; }

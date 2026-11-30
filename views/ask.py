@@ -14,7 +14,11 @@ WEB = auth.is_web()
 if WEB:
     ui.require_login("Audit anything")  # on a hosted copy the server opens addresses only for signed-in staff
 
-st.markdown("""<div class="gga-ask"><div class="gga-eyebrow">Audit anything</div>
+HAS_RESULT = bool(S.get("ask_result"))
+if HAS_RESULT:
+    ui.page_title("Audit anything", "")
+else:
+    st.markdown("""<div class="gga-ask"><div class="gga-eyebrow">Audit anything</div>
 <h2>What do you want to audit today?</h2>
 <div class="gga-sub">Describe it in your own words: a website, a Tag Manager container, a GA4 property, or whole accounts.
 You get one structured report from the page down to every container, variable, tag, hit and error.</div>
@@ -35,10 +39,11 @@ with st.form("ask_form", border=False):
     q = c1.text_input("What do you want to audit?", key="ask_q", label_visibility="collapsed",
                       placeholder="e.g. audit https://www.example.com fully: containers, dataLayer, GA4, CSP blocks and network errors")
     go = c2.form_submit_button("Audit", type="primary", width="stretch")
-st.caption("Try one:")
-cols = st.columns(len(query.EXAMPLES))
-for i, ex in enumerate(query.EXAMPLES):
-    cols[i].button(ex, key=f"ex_{i}", on_click=set_q, args=(ex,), width="stretch")
+if not HAS_RESULT:
+    st.caption("Try one:")
+    cols = st.columns(len(query.EXAMPLES))
+    for i, ex in enumerate(query.EXAMPLES):
+        cols[i].button(ex, key=f"ex_{i}", on_click=set_q, args=(ex,), width="stretch")
 with st.expander("Options"):
     o1, o2, o3, o4, o5 = st.columns(5)
     device_override = o1.selectbox("Device", ["as typed", "desktop", "mobile"])
@@ -243,6 +248,7 @@ def show_page(p, key):
         ui.notice("Limited check (no browser on this server)", "Network, CSP, console and dataLayer need a real browser. Run the tool on your own computer or "
                   "capture the page with the Chrome extension for those sections.", "info")
     else:
+        ui.section("overview", "01", "Overview", "The page at a glance.")
         reqs = cap.get("requests", [])
         failed = sum(1 for r in reqs if workflow.failure_cause(r))
         n_csp = len(cap.get("csp", [])) + sum(1 for r in reqs if (r.get("blocked_reason") or "").lower() == "csp")
@@ -250,12 +256,12 @@ def show_page(p, key):
         ui.metrics([("Requests", len(reqs), "network calls"), ("Failed", failed, "by any cause"), ("CSP blocks", n_csp, "policy violations"),
                     ("Containers", len(p["containers"]), "Tag Manager"), ("GA4 IDs", len(ga), "receiving hits"),
                     ("dataLayer", len(cap.get("datalayer", [])), "pushes")], key=f"ask_kpi_{key}")
-    st.markdown("### Summary")
-    with st.container(border=True):
-        ui.summary_block(F, (an or {}).get("page_host", "Page audit"), f"ask_page_{key}")
-    st.markdown("### Full structured report")
-    st.caption("Everything from the page down to each tag. Expand any line; use the search box inside the report to find a host, tag, event or error.")
+    ui.toc([("overview", "Overview"), ("summary", "Summary"), ("report", "Structured report"), ("downloads", "Downloads")])
+    ui.section("summary", "02", "Summary", "Plain-language verdict, what to fix first, and every problem explained.")
+    ui.summary_block(F, (an or {}).get("page_host", "Page audit"), f"ask_page_{key}")
+    ui.section("report", "03", "Structured report", "From the page down to every container, tag, variable, request and error. Search inside it.")
     components.html(workflow.to_html(root, dict(when=R["when"])).decode("utf-8"), height=900, scrolling=True)
+    ui.section("downloads", "04", "Downloads", "Take the report with you.")
     downloads(f"audit-{(an or {}).get('page_host', 'containers')}", root, F, cap, key)
 
 
@@ -267,13 +273,13 @@ if R["pages"]:
             show_page(p, str(i))
 
 if R["containers"]:
-    st.markdown("### Containers")
+    ui.section("containers", "01", "Tag Manager containers", "Tags, triggers, variables and IDs read from each container.")
     components.html(workflow.to_html(R["containers"]["root"], dict(when=R["when"])).decode("utf-8"), height=800, scrolling=True)
     downloads("containers", R["containers"]["root"], [], None, "cont")
 
 if R["ga4"]:
     g = R["ga4"]
-    st.markdown("### GA4 properties")
+    ui.section("ga4", "01", "GA4 properties", "Configuration and findings for the properties found.")
     if g["missing"]:
         ui.notice("Not found in your account", "These GA4 IDs are not in any property your Google account can open: " + ", ".join(g["missing"]), "warn")
     if g["findings"]:
@@ -283,7 +289,7 @@ if R["ga4"]:
 if R["account"]:
     a = R["account"]
     F = a["findings"]
-    st.markdown("### Account audit summary")
+    ui.section("account", "01", "Account audit", "Every property and container in scope.")
     tot = collections.Counter(r["status"] for r in F)
     ui.metrics([("Items", len({(r["scope"], r["entity_id"] or r["entity"]) for r in F}), "audited"), ("Fail", tot["FAIL"], "broken or missing"),
                 ("Warn", tot["WARN"], "risks and gaps"), ("Errors", tot["ERROR"], "could not run"), ("Pass", tot["PASS"], "passed")], key="ask_acct_kpi")

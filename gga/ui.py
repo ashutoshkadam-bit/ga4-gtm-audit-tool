@@ -226,3 +226,16 @@ def summary_block(findings, title, key):
     md = report.detailed_markdown(report.detailed_summary(findings, title))
     st.markdown(md)
     st.download_button("Download detailed summary (.md)", md.encode("utf-8"), f"detailed-summary-{key}.md", "text/markdown", key=f"dl_detail_{key}")
+
+
+def section(anchor, num, title, sub=""):
+    """A numbered section heading with an anchor, so long results read as a structured document."""
+    s_ = f'<div class="gga-secsub">{html.escape(sub)}</div>' if sub else ""
+    st.markdown(f'<div class="gga-sec" id="{anchor}"><span class="gga-num">{html.escape(num)}</span><div><div class="gga-sect">{html.escape(title)}</div>{s_}</div></div>',
+                unsafe_allow_html=True)
+
+
+def toc(items):
+    """An 'On this page' row of anchor links."""
+    links = "".join(f'<a href="#{a}">{html.escape(t)}</a>' for a, t in items)
+    st.markdown(f'<div class="gga-toc"><span>On this page</span>{links}</div>', unsafe_allow_html=True)

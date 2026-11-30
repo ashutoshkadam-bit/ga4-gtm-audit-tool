@@ -11,6 +11,7 @@
 - New **Detailed summary** beside every Summary (Ask, GA4 & GTM audit, Page audit) and inside the HTML report: what was audited, how scoring works, health of every item, each problem with what it is, what was found and how to fix it, what is working, what could not be checked, and the limits. Downloadable as Markdown.
 - Restyled after the Vercel design system (ink on white, hairline borders, Geist type, pill buttons, mesh-gradient accent).
 - Summaries are always fully open (no tabs or accordions) and the HTML reports expand everything when printed, so a PDF shows all of it.
+- Cleaner results: the Audit anything hero collapses to a compact search once results show, results are numbered sections with an On this page row, and content is narrower and calmer.
 - New look: modern theme (gradient hero, colour-coded metric cards, pill buttons, glass header with version), a redesigned searchable report with status chips and dark mode.
 - Looking up your own GTM account for container names is now an option (it is slow), off by default.
 - The new checks have guides in the Guides page and are included in History.
