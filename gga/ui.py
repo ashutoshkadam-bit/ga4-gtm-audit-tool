@@ -216,3 +216,17 @@ def notice(title, text, kind="info"):
     """A friendly message instead of an error box. kind: info, warn, error."""
     box = {"info": st.info, "warn": st.warning, "error": st.error}.get(kind, st.info)
     box(f"**{title}**  \n{text}")
+
+
+def summary_block(findings, title, key):
+    """The short summary and, beside it, the long explained version with a download."""
+    from . import report
+    short, long_ = st.tabs(["Summary", "Detailed summary"])
+    with short:
+        st.markdown(report.summary_markdown(report.executive_summary(findings)))
+    with long_:
+        d = report.detailed_summary(findings, title)
+        md = report.detailed_markdown(d)
+        st.caption("Everything explained: what was checked, how healthy each item is, every problem with why it matters, what was found and how to fix it.")
+        st.markdown(md)
+        st.download_button("Download detailed summary (.md)", md.encode("utf-8"), f"detailed-summary-{key}.md", "text/markdown", key=f"dl_detail_{key}")

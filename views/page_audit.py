@@ -175,7 +175,7 @@ with t_over:
         if by_cat.get(cat):
             st.markdown(f"**{cat}:** " + ", ".join(by_cat[cat]))
     st.subheader("Summary")
-    st.markdown(report.summary_markdown(report.executive_summary(F)))
+    ui.summary_block(F, an["page_host"] if an.get("page_host") else "Page audit", "page")
     if reqs:
         df = pd.DataFrame([dict(t=(r.get("start_ms") or 0) / 1000, kb=(r.get("encoded_size") or 0) / 1024) for r in reqs])
         df = df.sort_values("t")

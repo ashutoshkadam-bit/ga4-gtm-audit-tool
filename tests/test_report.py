@@ -71,3 +71,13 @@ def test_executive_summary_handles_empty_and_clean_audits():
 def test_html_report_includes_the_summary_and_escapes_it():
     html_ = report.to_html(F, META).decode()
     assert "Executive summary" in html_ and "Fix first" in html_ and "<script>alert(1)</script>" not in html_
+
+
+def test_detailed_summary_explains_every_section():
+    d = report.detailed_summary(F, "Test audit")
+    md = report.detailed_markdown(d)
+    for part in ("1. What was audited", "2. Health of every item", "3. Every problem, explained", "4. What is working", "8. Method and limits", "How scoring works"):
+        assert part in md
+    assert d["problems"] and d["problems"][0]["status"] == "FAIL" and "What was found" in md
+    assert "<details>" in report.detailed_html(d) and b"Detailed summary" in report.to_html(F, dict(title="t"))
+    assert "No findings" in report.detailed_markdown(report.detailed_summary([]))

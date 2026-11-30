@@ -127,6 +127,137 @@ def summary_markdown(s):
     return "\n".join(out)
 
 
+# ------------------------------------------------------------------ detailed summary (everything explained)
+SCORE_RULE = "Each item starts at 100. Every failed check takes off 20 points and every warning or check that could not run takes off 5."
+LIMITS = ("The audit is read-only. It reads the live published Tag Manager version and recent GA4 data, so a draft that is not published, "
+          "traffic that has not happened yet and GA4 internal-traffic filters are outside what it can see. A page audit shows one visit with "
+          "one browser, so different consent choices, devices or logged-in states can behave differently.")
+STATUS_TEXT = {"FAIL": "Broken or missing. Fix these first.", "WARN": "A risk or a best-practice gap. Schedule these.",
+               "ERROR": "The check could not run, usually a permission or API limit.", "PASS": "Working as expected.", "INFO": "For your information."}
+
+
+def _examples(rows, n=10, width=320):
+    out = []
+    for r in rows[:n]:
+        d = " ".join(str(r.get("detail", "")).split())
+        out.append(dict(entity=r.get("entity") or r.get("entity_id") or "", account=r.get("account", ""), detail=d[:width] + ("..." if len(d) > width else "")))
+    return out, max(0, len(rows) - n)
+
+
+def detailed_summary(findings, title="Audit"):
+    """A long-form explanation of a whole audit: what was checked, how healthy each item is, every problem with why it matters,
+    what was found and how to fix it, what passed, and what could not be checked."""
+    from . import knowledge
+    items = summarize(findings)
+    if not items:
+        return dict(empty=True)
+    tot = collections.Counter(r["status"] for r in findings)
+    es = executive_summary(findings)
+    scopes = collections.Counter(i["scope"] for i in items)
+    by_chk = collections.defaultdict(list)
+    for r in findings:
+        by_chk[r["check"]].append(r)
+    problems, passing, notes, blocked = [], [], [], []
+    for chk, rows in by_chk.items():
+        c = collections.Counter(r["status"] for r in rows)
+        g = knowledge.guide(chk) or {}
+        bad = sorted([r for r in rows if r["status"] in ("FAIL", "WARN", "ERROR")], key=lambda r: (ORDER.index(r["status"]), r["entity"]))
+        worst = "FAIL" if c["FAIL"] else "WARN" if c["WARN"] else "ERROR" if c["ERROR"] else ""
+        if worst == "ERROR":
+            blocked.append(dict(check=chk, items=c["ERROR"], examples=_examples(bad, 5)[0]))
+        elif worst:
+            ex, more = _examples(bad)
+            problems.append(dict(check=chk, status=worst, fail=c["FAIL"], warn=c["WARN"], error=c["ERROR"], passed=c["PASS"], total=len(rows),
+                                 why=g.get("why", ""), fix=g.get("fix", ""), source=g.get("source"), examples=ex, more=more))
+        elif c["PASS"]:
+            passing.append(dict(check=chk, items=c["PASS"], example=_examples([r for r in rows if r["status"] == "PASS"], 1)[0]))
+        else:
+            notes.append(dict(check=chk, items=c["INFO"], examples=_examples(rows, 3)[0]))
+    problems.sort(key=lambda p: (-(p["fail"] * 1000 + p["warn"] * 10 + p["error"]), p["check"]))
+    passing.sort(key=lambda p: (-p["items"], p["check"]))
+    return dict(empty=False, title=title, summary=es, totals={k: tot[k] for k in ORDER}, scopes=dict(scopes), items=items, problems=problems,
+                passing=passing, notes=notes, blocked=blocked, accounts=by_account(findings))
+
+
+def _counts(p):
+    return ", ".join(f"{p[k.lower()]} {k.lower()}" for k in ("FAIL", "WARN", "ERROR") if p[k.lower()])
+
+
+def detailed_markdown(d):
+    if d.get("empty"):
+        return "No findings to explain."
+    es, t = d["summary"], d["totals"]
+    scope_txt = ", ".join(f"{n} {k}" for k, n in d["scopes"].items())
+    o = [f"## {d['title']}: detailed summary", "", "### 1. What was audited",
+         f"{len(d['items'])} items were checked ({scope_txt}) across {es['accounts']} accounts, running {es['checks']} checks in total. "
+         f"Of these, {t['PASS']} passed, {t['FAIL']} failed, {t['WARN']} raised a warning, {t['ERROR']} could not run and {t['INFO']} are informational notes.",
+         "", f"**Overall verdict: {es['average']}/100 ({es['rating']}).** {es['headline']}", "",
+         f"*How scoring works.* {SCORE_RULE} 85 and above is healthy, 70 to 84 is fair, 50 to 69 is poor and under 50 is critical.", "",
+         "### 2. Health of every item", "", "| Item | Type | Account | Score | Fail | Warn | Error |", "|---|---|---|---|---|---|---|"]
+    for i in d["items"][:60]:
+        o.append(f"| {str(i['entity']).replace('|', '/')} | {i['scope']} | {str(i['account']).replace('|', '/')} | {i['score']} ({rating(i['score'])}) | {i['FAIL']} | {i['WARN']} | {i['ERROR']} |")
+    if len(d["items"]) > 60:
+        o.append(f"| ...and {len(d['items']) - 60} more | | | | | | |")
+    o += ["", "### 3. Every problem, explained"]
+    if not d["problems"]:
+        o += ["", "No failures or warnings were found."]
+    for n, p in enumerate(d["problems"], 1):
+        o += ["", f"#### 3.{n} {p['check']} ({p['status']})", f"**Result:** {_counts(p)} out of {p['total']} checked. {STATUS_TEXT[p['status']]}"]
+        if p["why"]:
+            o += ["", f"**What it is and why it matters.** {p['why']}"]
+        o += ["", "**What was found.**"]
+        o += [f"- {x['entity']}" + (f" ({x['account']})" if x["account"] else "") + (f": {x['detail']}" if x["detail"] else "") for x in p["examples"]]
+        if p["more"]:
+            o.append(f"- ...and {p['more']} more (see the findings table or CSV).")
+        if p["fix"]:
+            o += ["", f"**How to fix it.** {p['fix']}"]
+        if p["source"]:
+            o += ["", f"**Read more:** [{p['source'][0]}]({p['source'][1]})"]
+    o += ["", "### 4. What is working", ""]
+    o += ([f"- **{p['check']}**: passed on {p['items']} item(s)" + (f". Example: {p['example'][0]['detail']}" if p["example"] and p["example"][0]["detail"] else "")
+           for p in d["passing"]] or ["Nothing passed cleanly."])
+    if d["notes"]:
+        o += ["", "### 5. Notes for information", ""]
+        o += [f"- **{p['check']}**: " + "; ".join(x["detail"] for x in p["examples"] if x["detail"])[:400] for p in d["notes"]]
+    if d["blocked"]:
+        o += ["", "### 6. What could not be checked", ""]
+        o += [f"- **{p['check']}**: {p['items']} item(s). Usually a missing permission, an API limit or a timeout. "
+              "Sign in with an account that can open the item, then run it again." for p in d["blocked"]]
+    o += ["", "### 7. Accounts needing most attention", ""]
+    o += [f"- **{a['account']}** ({a['scope']}): {a['FAIL']} fail, {a['WARN']} warn, {a['ERROR']} error across {a['entities']} items" for a in d["accounts"][:10]]
+    o += ["", "### 8. Method and limits", "", LIMITS]
+    return "\n".join(o)
+
+
+def detailed_html(d):
+    """The detailed summary as an HTML fragment for the HTML report."""
+    if d.get("empty"):
+        return "<p>No findings to explain.</p>"
+    e = html.escape
+    es, t = d["summary"], d["totals"]
+    h = (f"<h3>1. What was audited</h3><p>{len(d['items'])} items were checked across {es['accounts']} accounts, running {es['checks']} checks: "
+         f"{t['PASS']} passed, {t['FAIL']} failed, {t['WARN']} warned, {t['ERROR']} could not run, {t['INFO']} informational.</p>"
+         f"<p><b>Overall verdict: {es['average']}/100 ({es['rating']}).</b> {e(es['headline'])}</p><p><i>How scoring works.</i> {e(SCORE_RULE)} "
+         "85+ is healthy, 70 to 84 fair, 50 to 69 poor, under 50 critical.</p><h3>2. Health of every item</h3>")
+    h += _table([dict(item=i["entity"], type=i["scope"], account=i["account"], score=f"{i['score']} ({rating(i['score'])})", fail=i["FAIL"], warn=i["WARN"],
+                      error=i["ERROR"]) for i in d["items"][:60]], ["item", "type", "account", "score", "fail", "warn", "error"])
+    h += "<h3>3. Every problem, explained</h3>" if d["problems"] else "<h3>3. Problems</h3><p>No failures or warnings were found.</p>"
+    for n, p in enumerate(d["problems"], 1):
+        li = "".join(f"<li>{e(x['entity'])}" + (f" ({e(x['account'])})" if x["account"] else "") + (f": {e(x['detail'])}" if x["detail"] else "") + "</li>"
+                     for x in p["examples"])
+        h += (f"<details><summary>3.{n} {e(p['check'])} <small>({p['status']}: {_counts(p)} of {p['total']})</small></summary>"
+              f"<p><b>Result.</b> {e(STATUS_TEXT[p['status']])}</p>" + (f"<p><b>What it is and why it matters.</b> {e(p['why'])}</p>" if p["why"] else "")
+              + f"<p><b>What was found.</b></p><ul>{li}" + (f"<li>...and {p['more']} more</li>" if p["more"] else "") + "</ul>"
+              + (f"<p><b>How to fix it.</b> {e(p['fix'])}</p>" if p["fix"] else "")
+              + (f'<p><b>Read more:</b> <a href="{e(p["source"][1])}">{e(p["source"][0])}</a></p>' if p["source"] else "") + "</details>")
+    h += "<h3>4. What is working</h3><ul>" + "".join(f"<li><b>{e(p['check'])}</b>: passed on {p['items']} item(s)</li>" for p in d["passing"]) + "</ul>"
+    if d["blocked"]:
+        h += ("<h3>5. What could not be checked</h3><ul>"
+              + "".join(f"<li><b>{e(p['check'])}</b>: {p['items']} item(s), usually a permission or API limit. Run again.</li>" for p in d["blocked"]) + "</ul>")
+    h += f"<h3>6. Method and limits</h3><p>{e(LIMITS)}</p>"
+    return h
+
+
 def to_csv(rows, cols=None):
     buf = io.StringIO()
     w = csv.DictWriter(buf, cols or list(rows[0].keys()) if rows else [], extrasaction="ignore")
@@ -257,6 +388,7 @@ details{{margin:6px 0}}summary{{cursor:pointer;font-weight:600;padding:4px 0}}sm
 <div class="meta">{datetime.date.today():%d %b %Y} · run by {html.escape(meta.get('user', ''))} · {html.escape(meta.get('scope_text', ''))}</div>
 <div class="kpis">{kpi}</div><p>{len(ents)} properties and containers audited, {len(findings)} checks run.</p>
 <h2>Executive summary</h2>{_summary_html(findings)}
+<h2>Detailed summary</h2>{detailed_html(detailed_summary(findings, meta.get('title', 'Audit')))}
 <h2>Results by check</h2>{_table(by_check(findings), ['scope', 'check'] + ORDER)}
 <h2>Results by account</h2>{_table(by_account(findings), ['scope', 'account', 'entities', 'FAIL', 'WARN', 'ERROR'])}
 <h2>Lowest health scores</h2>{_table(summarize(findings)[:25], ['scope', 'account', 'entity', 'entity_id', 'score', 'FAIL', 'WARN', 'ERROR'])}

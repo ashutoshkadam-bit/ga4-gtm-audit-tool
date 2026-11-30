@@ -252,7 +252,7 @@ def show_page(p, key):
                     ("dataLayer", len(cap.get("datalayer", [])), "pushes")], key=f"ask_kpi_{key}")
     st.markdown("### Summary")
     with st.container(border=True):
-        st.markdown(report.summary_markdown(report.executive_summary(F)))
+        ui.summary_block(F, (an or {}).get("page_host", "Page audit"), f"ask_page_{key}")
     st.markdown("### Full structured report")
     st.caption("Everything from the page down to each tag. Expand any line; use the search box inside the report to find a host, tag, event or error.")
     components.html(workflow.to_html(root, dict(when=R["when"])).decode("utf-8"), height=900, scrolling=True)
@@ -277,7 +277,7 @@ if R["ga4"]:
     if g["missing"]:
         ui.notice("Not found in your account", "These GA4 IDs are not in any property your Google account can open: " + ", ".join(g["missing"]), "warn")
     if g["findings"]:
-        st.markdown(report.summary_markdown(report.executive_summary(g["findings"])))
+        ui.summary_block(g["findings"], "GA4 property audit", "ask_ga4")
         st.dataframe(pd.DataFrame(g["findings"])[["account", "entity", "check", "status", "detail"]], width="stretch", hide_index=True)
 
 if R["account"]:
@@ -288,7 +288,7 @@ if R["account"]:
     ui.metrics([("Items", len({(r["scope"], r["entity_id"] or r["entity"]) for r in F}), "audited"), ("Fail", tot["FAIL"], "broken or missing"),
                 ("Warn", tot["WARN"], "risks and gaps"), ("Errors", tot["ERROR"], "could not run"), ("Pass", tot["PASS"], "passed")], key="ask_acct_kpi")
     with st.container(border=True):
-        st.markdown(report.summary_markdown(report.executive_summary(F)))
+        ui.summary_block(F, "Account audit", "ask_acct")
     t1, t2, t3 = st.tabs(["By account", "Items by health", "All findings"])
     t1.dataframe(pd.DataFrame(report.by_account(F)), width="stretch", hide_index=True)
     t2.dataframe(pd.DataFrame(report.summarize(F)), width="stretch", hide_index=True)
