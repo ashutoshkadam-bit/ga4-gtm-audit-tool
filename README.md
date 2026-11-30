@@ -114,6 +114,11 @@ include account, container and website names, so treat the database as client da
 
 ## Scheduled audits
 
+The **Audit anything** page is the home page. Type a request such as "audit https://example.com fully: containers, dataLayer, GA4, CSP blocks
+and network errors" or "is GTM-ABC1234 loading correctly on mobile". It shows what it understood, runs the audit and gives a full structured
+report (page, containers, variables, tags, dataLayer, GA4, load health, CSP, network errors, console, privacy, performance) that you can search
+and download.
+
 The **Schedules** page runs an audit by itself every day, week or month for the accounts you choose, saves each run to History and sends a
 message to a webhook (Slack, Teams, Google Chat, Discord) or an email when something new appeared or got worse. It needs the history database
 and an admin-set `GGA_SCHEDULE_KEY`; see DEPLOY.md. Your read-only Google sign-in is stored encrypted and you can delete it at any time.

@@ -1,0 +1,293 @@
+"""Audit anything: type what you want audited, in your own words, and get a full structured report."""
+import collections
+import datetime
+import json
+
+import pandas as pd
+import streamlit as st
+import streamlit.components.v1 as components
+
+from gga import auth, core, gtmjs, log, pageanalysis, pagecapture, query, report, schedule, site, ui, workflow
+
+S = st.session_state
+WEB = auth.is_web()
+if WEB:
+    ui.require_login("Audit anything")  # on a hosted copy the server opens addresses only for signed-in staff
+
+ui.page_title("Audit anything", "Type what you want checked in your own words: a website, a Tag Manager container, a GA4 property, or whole accounts. "
+              "You get one structured report that goes from the page down to every container, variable, tag, hit and error.")
+
+creds = ui.get_creds()
+
+
+def set_q(text):
+    S["ask_q"] = text
+
+
+# ------------------------------------------------------------------------------------------------ the search bar
+with st.form("ask_form", border=False):
+    c1, c2 = st.columns([6, 1], vertical_alignment="bottom")
+    q = c1.text_input("What do you want to audit?", key="ask_q", label_visibility="collapsed",
+                      placeholder="e.g. audit https://www.example.com fully: containers, dataLayer, GA4, CSP blocks and network errors")
+    go = c2.form_submit_button("Audit", type="primary", width="stretch")
+st.caption("Try one:")
+cols = st.columns(len(query.EXAMPLES))
+for i, ex in enumerate(query.EXAMPLES):
+    cols[i].button(ex, key=f"ex_{i}", on_click=set_q, args=(ex,), width="stretch")
+with st.expander("Options"):
+    o1, o2, o3, o4 = st.columns(4)
+    device_override = o1.selectbox("Device", ["as typed", "desktop", "mobile"])
+    wait_s = o2.number_input("Wait for the page to settle (s)", 2, 30, 8)
+    match_props = o3.checkbox("Match GA4 IDs to my properties", True, disabled=creds is None,
+                              help="Needs sign-in. The first time it reads every GA4 stream you can open, which takes 1 to 2 minutes.")
+    save_hist = o4.checkbox("Save to history", True)
+
+
+# ------------------------------------------------------------------------------------------------ doing the work
+def containers_for(cap_ids, auditor, status):
+    """Published contents for every container ID, upgraded to the full GTM API view when the person owns the container."""
+    out = {}
+    sess = None
+    gtm_rows = S.get("ask_gtm_rows")
+    if auditor is not None and gtm_rows is None:
+        status.write("Listing the Tag Manager containers you can open...")
+        try:
+            gtm_rows = S["ask_gtm_rows"] = auditor.list_gtm()
+        except Exception as e:  # noqa: BLE001
+            log.exception("ask_gtm_list_failed", e)
+            gtm_rows = S["ask_gtm_rows"] = []
+    mine = {r["public_id"]: r for r in (gtm_rows or [])}
+    for cid in sorted(cap_ids):
+        status.write(f"Reading container {cid}...")
+        c, _st, _err = gtmjs.fetch_published(cid, sess)
+        if cid in mine and auditor is not None:
+            try:
+                api = core.gtm_api_container(auditor, mine[cid])
+                api["notes"] = []
+                out[cid] = api
+                continue
+            except Exception as e:  # noqa: BLE001
+                log.exception("ask_gtm_api_failed", e)
+                c["notes"].append("You own this container but its live version could not be read through your account, so the published script is shown.")
+        out[cid] = c
+    return out
+
+
+def ga_lookup(ids, auditor, status):
+    """(measurement-ID map, {ID: property findings}) for the GA4 IDs found, using the person's Google account."""
+    if auditor is None or not ids:
+        return None, None
+    if "ask_ga_map" not in S:
+        status.write("Reading every GA4 stream you can open, to match IDs to properties (first time only)...")
+        try:
+            rows = auditor.list_ga4()
+            bar = st.progress(0.0, "Matching GA4 IDs")
+            S["ask_ga_map"] = core.ga4_id_map(auditor, rows, lambda d, n, name: bar.progress(d / max(n, 1), f"{d}/{n}  {name}"))
+            bar.empty()
+        except Exception as e:  # noqa: BLE001
+            log.exception("ask_ga_map_failed", e)
+            return None, None
+    gmap = S["ask_ga_map"]
+    pf = {}
+    settings_only = core.Auditor(creds, dict(ga4_data=False))
+    for gid in sorted(ids)[:3]:
+        if gid in gmap:
+            status.write(f"Auditing the GA4 property behind {gid}...")
+            try:
+                pf[gid], _inv = settings_only.audit_ga4_property(gmap[gid]["row"])
+            except Exception as e:  # noqa: BLE001
+                log.exception("ask_property_failed", e)
+    return gmap, pf
+
+
+def run_page(url, plan, auditor):
+    device = plan["device"] if device_override == "as typed" else device_override
+    with st.status(f"Auditing {url}", expanded=True) as status:
+        try:
+            cap = pagecapture.capture(url, device=device, wait_s=wait_s, scroll=True, consent="accept" if plan["consent"] else "none",
+                                      allow_private=False if WEB else False, progress=lambda m: status.write(m))
+        except pagecapture.BrowserUnavailable:
+            status.write("No browser is available on this server, so a limited check runs instead (page HTML and the published containers).")
+            lim = site.scan_url(url, known_containers=None, known_ga4=None)
+            ids = set(plan["gtm_ids"]) | {x for f in lim if f["check"] in ("GTM installed",) for x in f["detail"].replace(",", " ").split() if x.startswith("GTM-")}
+            conts = containers_for(ids, auditor, status)
+            root = workflow.build_containers(conts, f"Limited check of {url}", lim)
+            status.update(label=f"Limited check done: {url}", state="complete")
+            return dict(url=url, limited=True, root=root, findings=lim, cap=None, an=None, containers=conts)
+        except site.BlockedAddress as e:
+            status.update(label=f"Skipped {url}", state="complete")
+            status.write(f"This address is not allowed here: {e}.")
+            return None
+        an = pageanalysis.analyze(cap)
+        findings = pageanalysis.to_findings(cap, an)
+        hits = an["hits"]
+        import re
+        ids = {g["id"] for g in hits["gtm"]} | set(re.findall(r"\bGTM-[A-Z0-9]{4,8}\b", cap.get("html", ""))) | set(plan["gtm_ids"])
+        conts = containers_for(ids, auditor, status) if cap.get("status") and (cap.get("status") or 0) < 400 else {}
+        ga_ids = {e["tid"] for e in hits["ga4"] if e.get("tid")} | {g["id"] for g in hits["gtag"] if g["id"].startswith("G-")} | set(plan["ga4_ids"])
+        ga_ids |= {x for c in conts.values() for x in c["ids"].get("ga4", [])}
+        gmap, pf = ga_lookup(ga_ids, auditor, status) if match_props else (None, None)
+        findings += workflow.extra_findings(cap, an, conts)
+        root = workflow.build(cap, an, findings, conts, gmap, pf, plan["focus"])
+        status.update(label=f"Done: {url}", state="complete")
+    log.event("ask_page", host=an["page_host"], requests=len(cap["requests"]), containers=len(conts), user=log.who(S.get("email", "")))
+    return dict(url=url, limited=False, root=root, findings=findings, cap=cap, an=an, containers=conts)
+
+
+def run_plan(plan):
+    auditor = core.Auditor(creds, dict(ga4_data=False)) if creds is not None else None
+    res = dict(plan=plan, pages=[], containers=None, ga4=None, account=None, notes=[], when=datetime.datetime.now().strftime("%d %b %Y %H:%M"))
+    if "page" in plan["scopes"]:
+        for u in plan["urls"][:3]:
+            r = run_page(u, plan, auditor)
+            if r:
+                res["pages"].append(r)
+        if len(plan["urls"]) > 3:
+            res["notes"].append("Only the first 3 addresses were audited. Run the rest in another search.")
+    if "container" in plan["scopes"]:
+        with st.status("Reading Tag Manager containers", expanded=True) as status:
+            conts = containers_for(plan["gtm_ids"], auditor, status)
+            status.update(label="Containers read", state="complete")
+        res["containers"] = dict(root=workflow.build_containers(conts, "Tag Manager containers"), containers=conts)
+    if "ga4" in plan["scopes"]:
+        if auditor is None:
+            res["notes"].append("A GA4 property lookup needs your Google account. Sign in on the Profile page and search again.")
+        else:
+            with st.status("Looking up GA4 properties", expanded=True) as status:
+                gmap, _ = ga_lookup(set(plan["ga4_ids"]), auditor, status)
+                full = core.Auditor(creds, dict(days=30))
+                targets = [gmap[g]["row"] for g in plan["ga4_ids"] if gmap and g in gmap]
+                rows = S.get("ask_ga_rows") or auditor.list_ga4()
+                S["ask_ga_rows"] = rows
+                targets += [r for r in rows if r["property_name"].split("/")[-1] in plan["property_ids"]]
+                fnd = []
+                for p in targets[:3]:
+                    status.write(f"Auditing {p['property']}...")
+                    f, _inv = full.audit_ga4_property(p)
+                    fnd += f
+                missing = [g for g in plan["ga4_ids"] if not gmap or g not in gmap]
+                status.update(label="GA4 lookup done", state="complete")
+            res["ga4"] = dict(findings=fnd, missing=missing)
+    if "account" in plan["scopes"]:
+        if auditor is None:
+            res["notes"].append("Auditing accounts needs your Google account. Sign in on the Profile page and search again.")
+        else:
+            with st.status("Auditing your accounts", expanded=True) as status:
+                bar = st.progress(0.0, "Starting")
+                try:
+                    f, inv = schedule.run_audit(creds, ", ".join(plan["accounts"]), plan["only"], 30, True,
+                                                lambda d, n, label: bar.progress(d / max(n, 1), f"{d}/{n}  {label}"))
+                    res["account"] = dict(findings=f, inventory=inv)
+                    status.update(label="Account audit done", state="complete")
+                except schedule.ScheduleError as e:
+                    status.update(label="Nothing to audit", state="error")
+                    res["notes"].append(str(e))
+                bar.empty()
+    return res
+
+
+if go:
+    plan = query.parse(S.get("ask_q", ""))
+    if plan["empty"]:
+        S.pop("ask_result", None)
+        ui.notice("I could not tell what to audit", "Include a website address (example.com), a Tag Manager ID (GTM-XXXX), a GA4 ID (G-XXXX), or say "
+                  "something like 'audit all gtm containers for acme'. Click one of the examples to see the idea.", "info")
+    else:
+        S["ask_result"] = run_plan(plan)
+        r = S["ask_result"]
+        if save_hist:
+            for p in r["pages"]:
+                if p["cap"]:
+                    p["run_id"] = ui.save_history("page", p["an"]["page_host"], p["cap"].get("final_url", ""), p["findings"], dict(via="ask"))
+            if r["account"] and r["account"]["findings"]:
+                ui.save_history("audit", "Audit anything", ", ".join(plan["accounts"]) or "all accounts", r["account"]["findings"], dict(via="ask"))
+        st.rerun()
+
+# ------------------------------------------------------------------------------------------------ results
+R = S.get("ask_result")
+if not R:
+    st.stop()
+plan = R["plan"]
+with st.container(border=True):
+    st.markdown("**What I understood**")
+    for line in plan["lines"]:
+        st.markdown(f"- {line}")
+for n in R["notes"]:
+    ui.notice("Note", n, "info")
+
+
+def downloads(prefix, root, findings, cap=None, key=""):
+    stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M")
+    d = st.columns(5)
+    d[0].download_button("Report (.html)", workflow.to_html(root, dict(when=R["when"])), f"{prefix}-{stamp}.html", "text/html", key=f"dl_h_{key}")
+    d[1].download_button("Outline (.md)", workflow.to_markdown(root).encode("utf-8"), f"{prefix}-{stamp}.md", "text/markdown", key=f"dl_m_{key}")
+    d[2].download_button("Outline (.csv)", report.to_csv(workflow.to_rows(root), ["path", "level", "status", "title", "summary", "facts"]),
+                         f"{prefix}-outline-{stamp}.csv", "text/csv", key=f"dl_o_{key}")
+    d[3].download_button("Findings (.csv)", report.to_csv(findings, report.COLS), f"{prefix}-findings-{stamp}.csv", "text/csv", key=f"dl_f_{key}")
+    if cap:
+        d[4].download_button("Capture (.json)", json.dumps(cap, default=str), f"{prefix}-capture-{stamp}.json", "application/json", key=f"dl_c_{key}")
+
+
+def show_page(p, key):
+    root, F, cap, an = p["root"], p["findings"], p["cap"], p["an"]
+    if p["limited"]:
+        ui.notice("Limited check (no browser on this server)", "Network, CSP, console and dataLayer need a real browser. Run the tool on your own computer or "
+                  "capture the page with the Chrome extension for those sections.", "info")
+    else:
+        reqs = cap.get("requests", [])
+        failed = sum(1 for r in reqs if workflow.failure_cause(r))
+        n_csp = len(cap.get("csp", [])) + sum(1 for r in reqs if (r.get("blocked_reason") or "").lower() == "csp")
+        ga = {e.get("tid") for e in an["hits"]["ga4"] if e.get("tid")}
+        ui.metrics([("Requests", len(reqs), "network calls"), ("Failed", failed, "by any cause"), ("CSP blocks", n_csp, "policy violations"),
+                    ("Containers", len(p["containers"]), "Tag Manager"), ("GA4 IDs", len(ga), "receiving hits"),
+                    ("dataLayer", len(cap.get("datalayer", [])), "pushes")], key=f"ask_kpi_{key}")
+    st.markdown("### Summary")
+    with st.container(border=True):
+        st.markdown(report.summary_markdown(report.executive_summary(F)))
+    st.markdown("### Full structured report")
+    st.caption("Everything from the page down to each tag. Expand any line; use the search box inside the report to find a host, tag, event or error.")
+    components.html(workflow.to_html(root, dict(when=R["when"])).decode("utf-8"), height=900, scrolling=True)
+    downloads(f"audit-{(an or {}).get('page_host', 'containers')}", root, F, cap, key)
+
+
+if R["pages"]:
+    pages = R["pages"]
+    tabs = st.tabs([(p["an"]["page_host"] if p["an"] else p["url"]) for p in pages]) if len(pages) > 1 else [st.container()]
+    for i, (t, p) in enumerate(zip(tabs, pages)):
+        with t:
+            show_page(p, str(i))
+
+if R["containers"]:
+    st.markdown("### Tag Manager containers")
+    components.html(workflow.to_html(R["containers"]["root"], dict(when=R["when"])).decode("utf-8"), height=800, scrolling=True)
+    downloads("containers", R["containers"]["root"], [], None, "cont")
+
+if R["ga4"]:
+    g = R["ga4"]
+    st.markdown("### GA4 properties")
+    if g["missing"]:
+        ui.notice("Not found in your account", "These GA4 IDs are not in any property your Google account can open: " + ", ".join(g["missing"]), "warn")
+    if g["findings"]:
+        st.markdown(report.summary_markdown(report.executive_summary(g["findings"])))
+        st.dataframe(pd.DataFrame(g["findings"])[["account", "entity", "check", "status", "detail"]], width="stretch", hide_index=True)
+
+if R["account"]:
+    a = R["account"]
+    F = a["findings"]
+    st.markdown("### Account audit summary")
+    tot = collections.Counter(r["status"] for r in F)
+    ui.metrics([("Items", len({(r["scope"], r["entity_id"] or r["entity"]) for r in F}), "audited"), ("Fail", tot["FAIL"], "broken or missing"),
+                ("Warn", tot["WARN"], "risks and gaps"), ("Errors", tot["ERROR"], "could not run"), ("Pass", tot["PASS"], "passed")], key="ask_acct_kpi")
+    with st.container(border=True):
+        st.markdown(report.summary_markdown(report.executive_summary(F)))
+    t1, t2, t3 = st.tabs(["By account", "Items by health", "All findings"])
+    t1.dataframe(pd.DataFrame(report.by_account(F)), width="stretch", hide_index=True)
+    t2.dataframe(pd.DataFrame(report.summarize(F)), width="stretch", hide_index=True)
+    t3.dataframe(pd.DataFrame(F), width="stretch", hide_index=True)
+    stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M")
+    d1, d2, d3 = st.columns(3)
+    d1.download_button("Excel report (.xlsx)", report.to_xlsx(F, a["inventory"]), f"audit-{stamp}.xlsx",
+                       "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    d2.download_button("HTML report", report.to_html(F, dict(title="Audit anything", user=S.get("email", ""), scope_text=", ".join(plan["accounts"]) or "all accounts", days=30)),
+                       f"audit-{stamp}.html", "text/html")
+    d3.download_button("Findings (.csv)", report.to_csv(F, report.COLS), f"audit-{stamp}.csv", "text/csv")

@@ -212,6 +212,34 @@ GUIDES.update({
         why="An https page that loads scripts or images over http can be tampered with, and browsers may block them.",
         fix="Change every resource address to https, or to a protocol-relative path.",
         source=("MDN: Mixed content", MDN + "Security/Mixed_content")),
+    "CSP violations": dict(
+        why="A Content Security Policy tells the browser which scripts, connections and images are allowed. When it blocks a Tag Manager, "
+            "analytics or advertising address, that tag silently loses data while the page looks fine.",
+        fix="Read the violation list (directive and blocked address) and add the address to the matching directive, usually script-src for "
+            "scripts and connect-src for data sends. Use a nonce for the Tag Manager snippet where possible. Test in report-only mode first.",
+        source=("Google: Use Tag Manager with a Content Security Policy", "https://developers.google.com/tag-platform/security/guides/csp")),
+    "CSP mode": dict(
+        why="A report-only policy reports problems but blocks nothing, so it gives no protection yet.",
+        fix="Review the reported violations, fix them, then switch the header to the enforcing Content-Security-Policy.",
+        source=("MDN: Content Security Policy", "https://developer.mozilla.org/en-US/docs/Web/HTTP/CSP")),
+    "Network failures by cause": dict(
+        why="Grouping failures by cause shows whether a problem is a typo (404), a server fault (5xx), a blocked address (CSP, CORS, an extension) "
+            "or a network problem (DNS, certificate, timeout), and each one is fixed in a different place.",
+        fix="Fix the groups marked as warnings first: CSP and CORS blocks, server errors and anything that carries tracking."),
+    "Tracking requests failing": dict(
+        why="An analytics, advertising or tag-manager request that does not complete means events or tags are lost for real visitors too.",
+        fix="Open the Network section's failure group for the cause. Common ones are a Content Security Policy block, a wrong or retired address, "
+            "an ad blocker (expected for some visitors) and a server error."),
+    "GTM container started": dict(
+        why="A container script can download and still not run, for example because a policy blocked it, a script error stopped it or it is waiting for consent.",
+        fix="Check the console errors and Content Security Policy violations, and confirm the Tag Manager snippet is in the head and is not modified."),
+    "dataLayer created before GTM": dict(
+        why="If the page creates the dataLayer after the Tag Manager snippet has started, values pushed earlier can be missed by tags that fire on the first events.",
+        fix="Declare window.dataLayer = window.dataLayer || [] and push the page's initial data above the Tag Manager snippet in the page head.",
+        source=("Tag Manager Help: The data layer", "https://developers.google.com/tag-platform/tag-manager/datalayer")),
+    "Container GA4 IDs observed": dict(
+        why="A GA4 ID inside the container that never sent a hit is either on a trigger that did not fire, paused, waiting for consent or left over from an old setup.",
+        fix="In Tag Manager Preview mode check that the tag fires on this page, remove tags for IDs you no longer use, and review consent settings."),
     "Console errors": dict(
         why="JavaScript errors can stop tags and features from running. Missing files (404) also show up as console errors.",
         fix="Open the page in browser developer tools, fix or remove the failing script, and replace broken file links."),

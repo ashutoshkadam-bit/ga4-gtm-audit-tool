@@ -28,7 +28,8 @@ if auth.is_web() and not S.get("creds") and ("code" in st.query_params or "error
     st.rerun()
 
 pages = [
-    st.Page("views/audit.py", title="GA4 & GTM audit", icon=":material/fact_check:", default=True),
+    st.Page("views/ask.py", title="Audit anything", icon=":material/search:", default=True, url_path="ask"),
+    st.Page("views/audit.py", title="GA4 & GTM audit", icon=":material/fact_check:", url_path="audit"),
     st.Page("views/page_audit.py", title="Page audit", icon=":material/travel_explore:", url_path="page-audit"),
     st.Page("views/history.py", title="History", icon=":material/history:", url_path="history"),
     st.Page("views/schedules.py", title="Schedules", icon=":material/schedule:", url_path="schedules"),

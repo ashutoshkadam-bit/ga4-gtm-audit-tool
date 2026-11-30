@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.4.0 (audit anything, full structured report)
+- New default page **Audit anything**: type what you want checked in your own words (a website, a GTM-XXXX container, a G-XXXX ID, a GA4
+  property, or account names). The tool shows what it understood, runs the right audits and builds one report. No AI service is involved.
+- The report is a full hierarchy from the page down to each tag: every Tag Manager container (tags, triggers, variables, system defined
+  variables, GA4/Ads/Meta IDs, events), gtag.js and the whole dataLayer timeline, GA4 properties, vendors, a load-health matrix
+  (did each container and tag actually start), CSP (policy, violations, tracking hosts missing from it), network failures grouped by cause,
+  console errors, privacy and performance. It can be searched, expanded and downloaded as HTML, Markdown outline or CSV.
+- Page capture now records CSP violations, the reason a request was blocked and whether the dataLayer existed before the container.
+- The new checks have guides in the Guides page and are included in History.
+
 ## 1.3.0 (summaries and scheduled audits)
 - An executive **Summary** now opens the audit results and the Page audit overview, and heads the HTML and Excel reports: overall health, what to
   fix first, what to schedule, what could not be checked, the accounts and items that need most attention.

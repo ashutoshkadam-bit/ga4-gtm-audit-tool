@@ -7,7 +7,7 @@ import time
 from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
 
-from . import log
+from . import gtmjs, log
 
 GID = re.compile(r"^G-[A-Z0-9]{6,}$")
 GID_ANY = re.compile(r"\bG-[A-Z0-9]{6,}\b")
@@ -347,3 +347,25 @@ def all_ga4_measurement_ids(auditor, ga4_rows, progress=None):
         except Exception:  # noqa: BLE001
             pass
     return ids
+
+
+def ga4_id_map(auditor, ga4_rows, progress=None):
+    """{measurement ID: dict(property, account, id, row)} for every accessible GA4 web stream."""
+    out = {}
+    for i, p in enumerate(ga4_rows, 1):
+        if progress:
+            progress(i, len(ga4_rows), p["property"])
+        try:
+            for s in paged(auditor.admin.properties().dataStreams().list, "dataStreams", parent=p["property_name"]):
+                m = s.get("webStreamData", {}).get("measurementId")
+                if m:
+                    out[m] = dict(property=p["property"], account=p["account"], id=p["property_name"].split("/")[-1], row=p)
+        except Exception:  # noqa: BLE001
+            pass
+    return out
+
+
+def gtm_api_container(auditor, row):
+    """The live version of a container the person can open, in the common shape (names, built-in variables, tags, triggers)."""
+    v = auditor.gtm.accounts().containers().versions().live(parent=row["path"]).execute(num_retries=5)
+    return gtmjs.from_api(v, row["public_id"], row.get("usage", ""))

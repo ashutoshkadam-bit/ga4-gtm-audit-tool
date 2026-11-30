@@ -31,7 +31,8 @@ BODY_URLS = re.compile(r"collect|/g/|/ee/|/tr[/?]|/b/ss/|/ccm/|analytics|event|t
 INIT_SCRIPT = r"""
 (() => {
   if (window.__gga) return;
-  const g = window.__gga = {lcp: null, cls: 0, fcp: null, longTasks: 0, dl: [], dlHooked: false};
+  const g = window.__gga = {lcp: null, cls: 0, fcp: null, longTasks: 0, dl: [], dlHooked: false, csp: [], dlFirst: null};
+  try { document.addEventListener('securitypolicyviolation', e => { if (g.csp.length < 200) g.csp.push({t: performance.now(), directive: e.effectiveDirective || e.violatedDirective, blocked: String(e.blockedURI || '').slice(0, 300), source: String(e.sourceFile || '').slice(0, 300), line: e.lineNumber, disposition: e.disposition, sample: String(e.sample || '').slice(0, 100)}); }, true); } catch (e) {}
   const obs = (type, fn) => { try { new PerformanceObserver(l => fn(l.getEntries())).observe({type, buffered: true}); } catch (e) {} };
   obs('largest-contentful-paint', es => { for (const e of es) g.lcp = e.startTime; });
   obs('layout-shift', es => { for (const e of es) if (!e.hadRecentInput) g.cls += e.value; });
@@ -42,6 +43,7 @@ INIT_SCRIPT = r"""
     const dl = window.dataLayer;
     if (!dl || typeof dl.push !== 'function' || g.dlHooked) return;
     g.dlHooked = true;
+    g.dlFirst = performance.now();
     for (const a of dl.slice(0, 200)) g.dl.push({t: performance.now(), v: clean(a), pre: true});
     const orig = dl.push;
     dl.push = function () { for (const a of arguments) { if (g.dl.length < 500) g.dl.push({t: performance.now(), v: clean(a)}); } return orig.apply(this, arguments); };
@@ -66,6 +68,9 @@ COLLECT_SCRIPT = r"""
            fcp: g.fcp || null, lcp: g.lcp || null, cls: g.cls || 0, longTasks: g.longTasks || 0,
            transferSize: nav.transferSize || null, domNodes: document.getElementsByTagName('*').length},
     dataLayer: g.dl || [],
+    csp: g.csp || [],
+    dlFirst: g.dlFirst || null,
+    gtmRuntime: (() => { try { return Object.keys(window.google_tag_manager || {}).filter(k => /^(GTM|G|AW|DC|UA)-/.test(k)); } catch (e) { return []; } })(),
     storage: {local: Object.keys(localStorage || {}), session: Object.keys(sessionStorage || {})},
     title: document.title, lang: document.documentElement.lang || '',
     scripts: Array.from(document.scripts).map(s => ({src: s.src || '', inline: !s.src, async: s.async, defer: s.defer,
@@ -262,6 +267,9 @@ def capture(url, device="desktop", wait_s=8, scroll=True, consent="none", timeou
             if rec:
                 rec["error"] = e.get("errorText", "failed") + (" (blocked: %s)" % e["blockedReason"] if e.get("blockedReason") else "")
                 rec["end_ms"] = rel(e["timestamp"])
+                rec["blocked_reason"] = str(e.get("blockedReason") or "")
+                rec["cors"] = bool(e.get("corsErrorStatus"))
+                rec["canceled"] = bool(e.get("canceled"))
 
         cdp.on("Network.requestWillBeSent", on_req)
         cdp.on("Network.responseReceived", on_resp)
@@ -317,7 +325,7 @@ def capture(url, device="desktop", wait_s=8, scroll=True, consent="none", timeou
         doc_headers = {}
         if main_resp:
             try:
-                doc_headers = {k.lower(): str(v)[:600] for k, v in main_resp.all_headers().items()}
+                doc_headers = {k.lower(): str(v)[:(8000 if k.lower().startswith('content-security-policy') else 600)] for k, v in main_resp.all_headers().items()}
             except Exception:  # noqa: BLE001
                 pass
 
@@ -378,4 +386,5 @@ def capture(url, device="desktop", wait_s=8, scroll=True, consent="none", timeou
         storage=collected.get("storage", {}), globals=collected.get("globals", []), perf=collected.get("perf", {}),
         datalayer=collected.get("dataLayer", []), title=collected.get("title", ""), lang=collected.get("lang", ""),
         scripts=collected.get("scripts", []), meta=collected.get("meta", []), iframes=collected.get("iframes", []),
-        links=collected.get("links", {}), html=html, consent=consent_info)
+        links=collected.get("links", {}), html=html, consent=consent_info,
+        csp=collected.get("csp", []), datalayer_first_ms=collected.get("dlFirst"), gtm_runtime=collected.get("gtmRuntime", []))

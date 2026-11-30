@@ -11,7 +11,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 def check_names_in_code():
     names = set()
-    for f in ("gga/core.py", "gga/site.py", "gga/pageanalysis.py"):
+    for f in ("gga/core.py", "gga/site.py", "gga/pageanalysis.py", "gga/workflow.py"):
         src = (ROOT / f).read_text(encoding="utf-8-sig")
         names |= set(re.findall(r'\bA\(\s*"([^"]+)"', src)) | set(re.findall(r'safe\(\s*"([^"]+)"', src))
     return names | {"Audit", "GA4 ID not in accessible properties"}

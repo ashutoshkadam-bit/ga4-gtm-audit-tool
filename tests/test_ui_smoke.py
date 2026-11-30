@@ -64,9 +64,9 @@ def test_every_page_renders_without_an_exception(browser_ready, app_url):
         b = pagecapture.launch_browser(p)
         page = b.new_context(viewport={"width": 1400, "height": 900}).new_page()
         page.goto(app_url)
-        page.wait_for_function("document.body.innerText.includes('Sign in to use')", timeout=60000)
+        page.wait_for_function("document.body.innerText.includes('Try one:')", timeout=60000)
         seen["home"] = page.locator("body").inner_text()
-        for label, marker in (("Page audit", "Audit a URL"), ("History", "compared with"), ("Schedules", "No schedules yet"), ("Guides", "Frameworks library"), ("Profile", "Connect an account")):
+        for label, marker in (("GA4 & GTM audit", "Sign in to use the GA4 and GTM audit"), ("Page audit", "Audit a URL"), ("History", "compared with"), ("Schedules", "No schedules yet"), ("Guides", "Frameworks library"), ("Profile", "Connect an account")):
             page.get_by_role("link", name=re.compile(label)).first.click()
             page.wait_for_function(f"document.body.innerText.includes({marker!r})", timeout=60000)
             page.wait_for_timeout(800)
@@ -75,7 +75,7 @@ def test_every_page_renders_without_an_exception(browser_ready, app_url):
                 problems.append((label, page.locator('[data-testid="stException"]').first.inner_text()[:300]))
         b.close()
     assert not problems, problems
-    assert "Sign in to use the GA4 and GTM audit" in seen["home"]
+    assert "Audit anything" in seen["home"] and "What I understood" not in seen["home"]
     assert "My own OAuth client" in seen["Profile"] and "Paste a token" in seen["Profile"]
     assert "Saved in: a file on this computer" in seen["History"]
     assert "1 new problem" in seen["History"] and "1 fixed" in seen["History"]  # the seeded runs differ by one fix and one new problem
