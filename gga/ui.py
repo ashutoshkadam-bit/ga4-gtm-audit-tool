@@ -171,10 +171,10 @@ def _avatar(mail):
 
 
 # ------------------------------------------------------------------ building blocks
-def page_title(title, subtitle=""):
-    st.markdown(f"## {title}")
-    if subtitle:
-        st.markdown(f'<div class="gga-sub">{subtitle}</div>', unsafe_allow_html=True)
+def page_title(title, subtitle="", eyebrow=""):
+    eyebrow = eyebrow or "GA4 &amp; GTM Audit"
+    sub = f'<div class="gga-sub">{subtitle}</div>' if subtitle else ""
+    st.markdown(f'<div class="gga-page"><div class="gga-eyebrow">{eyebrow}</div><h1>{html.escape(title)}</h1>{sub}</div>', unsafe_allow_html=True)
 
 
 def _tone(label, value):

@@ -55,3 +55,21 @@ footer, #MainMenu { visibility:hidden; }
 @media (max-width:640px){ .gga-ask,.gga-hero{padding:1.1rem} .gga-ask h2{font-size:1.5rem} }
 [class*="st-key-ex_"] button p, [class*="st-key-ex_"] button div { white-space:normal !important; overflow:visible !important; text-overflow:clip !important; }
 [class*="st-key-ex_"] button { height:auto; padding:.55rem .8rem; }
+/* page header band */
+.gga-page { display:flex; flex-direction:column; gap:.15rem; padding:.2rem 0 1rem; margin-bottom:.6rem; border-bottom:1px solid var(--gga-bd); }
+.gga-page h1 { font-size:1.9rem; margin:0; padding:0; line-height:1.2; }
+.gga-page .gga-sub { margin:.25rem 0 0; }
+/* section headings inside pages */
+div[data-testid="stMarkdownContainer"] h2 { font-size:1.2rem; margin:1.4rem 0 .4rem; padding-left:.7rem; border-left:4px solid var(--gga-ac); line-height:1.3; }
+div[data-testid="stMarkdownContainer"] h3 { font-size:1.05rem; margin:1.1rem 0 .3rem; }
+.gga-ask h2, .gga-hero h2 { border-left:0 !important; padding-left:0 !important; }
+div[data-testid="stCaptionContainer"] { opacity:.75; }
+div[data-testid="stRadio"] label, div[data-testid="stCheckbox"] label { font-weight:500; }
+div[data-testid="stForm"] { border-radius:14px; border-color:var(--gga-bd); }
+div[data-testid="stPopoverBody"], div[data-baseweb="popover"] > div { border-radius:12px; }
+div[data-testid="stProgress"] > div > div > div { background:linear-gradient(90deg,var(--gga-ac),var(--gga-ac2)); }
+div[data-testid="stStatusWidget"], div[data-testid="stStatus"] { border-radius:14px; }
+div[data-testid="stTabs"] button[role="tab"] { padding:.6rem 1.1rem; margin-right:.15rem; }
+div[data-testid="stTabs"] button[role="tab"][aria-selected="true"] { background:rgba(79,70,229,.08); color:var(--gga-ac); }
+div[data-testid="stTab"] { padding:.6rem 1.1rem !important; margin-right:.15rem; border-radius:8px 8px 0 0; font-weight:550; }
+div[data-testid="stTab"][aria-selected="true"] { background:rgba(79,70,229,.08); color:var(--gga-ac); }
