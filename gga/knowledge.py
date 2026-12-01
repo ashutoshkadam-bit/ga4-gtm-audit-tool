@@ -541,3 +541,67 @@ def for_findings(findings, statuses=("FAIL", "WARN", "ERROR")):
             out.append(dict(g, **c))
     out.sort(key=lambda g: (-(g["FAIL"] * 1000 + g["ERROR"] * 100 + g["WARN"]), g["check"]))
     return out
+
+
+GUIDES.update({
+    "page_view in export": dict(
+        why="page_view is the event behind page and session reports. Without it a web stream looks empty even if other events arrive.",
+        fix="Check that the Google tag or GA4 configuration tag fires on every page and that no consent or trigger rule stops it.",
+        source=("Analytics Help: Automatically collected events", GA + "9234069")),
+    "Non-production hostnames": dict(
+        why="Test and staging sites that send data into the live property mix fake visits and events with real ones and distort every report.",
+        fix="Remove or change the measurement ID on those sites, or add a hostname condition so the tag fires only on production. Then create a data filter for the leftovers.",
+        source=("Analytics Help: Data filters", GA + "10108813")),
+    "Hostnames in export": dict(
+        why="Knowing which hostnames send data shows whether other sites, subdomains or tests share one property, and whether paths are split across www and non-www.",
+        fix="Agree which hostnames belong in the property. Add a hostname filter in reports, and send the others to their own property or block them."),
+    "Streams in export": dict(
+        why="Without a stream column, web and app data cannot be told apart.",
+        fix="Add the Stream name dimension to the export."),
+    "Event naming in export": dict(
+        why="GA4 event names are case-sensitive, so 'Select Card' and 'select_card' count separately and break funnels.",
+        fix="Choose snake_case, rename the outliers in the code or the tag, and merge old names with event modification rules where needed.",
+        source=("Analytics Help: Event naming rules", GA + "13316687")),
+    "Reserved event names": dict(
+        why="Names with reserved prefixes, or longer than 40 characters, are rejected or truncated by GA4.",
+        fix="Rename them without ga_, google_ or firebase_ and keep each name under 40 characters.",
+        source=("Analytics Help: Event naming rules", GA + "13316687")),
+    "Event volume limits": dict(
+        why="A property accepts 500 distinct event names. Events beyond that are not collected.",
+        fix="Stop sending one event per page or per button. Use a few events with parameters instead.",
+        source=_LIMITS_SRC),
+    "Key events in export": dict(
+        why="If none of the usual conversion events appear, the property may not be measuring the business goal.",
+        fix="List the business goals and make sure an event exists for each, then mark it as a key event.",
+        source=_KEY_SRC),
+    "App stream events": dict(
+        why="An app stream without screen_view events cannot report which screens people use.",
+        fix="Check that the Firebase SDK is initialised and that automatic screen tracking is not switched off.",
+        source=("Firebase: Track screen views", "https://firebase.google.com/docs/analytics/screenviews")),
+    "Firebase Analytics SDK": dict(
+        why="The Firebase library sends app data to GA4. Without it the app is invisible to GA4.",
+        fix="Add the Firebase Analytics SDK, set up the app stream and confirm events in DebugView.",
+        source=("Firebase: Get started with Analytics", "https://firebase.google.com/docs/analytics/get-started")),
+    "Google app ID in app": dict(
+        why="The Firebase app ID ties the app to its GA4 app stream. Without it no data can reach the property.",
+        fix="Add google-services.json from the Firebase console to the app and rebuild.",
+        source=("Firebase: Add Firebase to your Android project", "https://firebase.google.com/docs/android/setup")),
+    "Analytics SDKs bundled": dict(
+        why="Every extra analytics, attribution or ad SDK collects data, adds size and adds privacy duties.",
+        fix="List each SDK with its purpose and owner, and remove those nobody uses."),
+    "Advertising ID permission": dict(
+        why="From Android 13 apps need the AD_ID permission to read the advertising ID. Without it ad and attribution SDKs get zeros. If it is declared, Google Play needs it in the data safety form.",
+        fix="Declare the permission if you use advertising or attribution, and describe it in the Play Console data safety form.",
+        source=("Google Play: Advertising ID", "https://support.google.com/googleplay/android-developer/answer/6048248")),
+    "Sensitive permissions": dict(
+        why="Permissions such as SMS, contacts, precise location and phone state expose personal data and are checked closely by Google Play and by regulators.",
+        fix="Remove the ones the app does not need and ask for the rest only at the moment of use.",
+        source=("Android: Permissions on Android", "https://developer.android.com/guide/topics/permissions/overview")),
+    "App consent library": dict(
+        why="Analytics SDKs that start before the person has chosen can break consent rules. A consent library lets the app wait for the choice.",
+        fix="Add a consent tool such as Google UMP, set Firebase consent defaults to denied, and update them when the person chooses.",
+        source=("Firebase: Consent mode for apps", "https://firebase.google.com/docs/analytics/configure-data-collection")),
+    "Network security config": dict(
+        why="Without a network security configuration the app may allow plain http traffic on older Android versions.",
+        fix="Add a network security config that blocks clear-text traffic."),
+})

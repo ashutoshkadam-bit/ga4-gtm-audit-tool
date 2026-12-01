@@ -7,7 +7,7 @@ import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
 
-from gga import auth, consultant, core, gtmjs, log, pageanalysis, pagecapture, query, report, schedule, site, ui, workflow
+from gga import auth, consultant, core, evidence, gtmjs, log, pageanalysis, pagecapture, query, report, schedule, site, ui, workflow
 
 S = st.session_state
 WEB = auth.is_web()
@@ -57,6 +57,21 @@ with st.expander("Options"):
                                           help="Advanced, this computer only. Start Chrome once with:  chrome.exe --remote-debugging-port=9222 --user-data-dir=C:/gga-chrome  then enter http://localhost:9222. "
                            "The audit then opens a tab in your own Chrome (your real address, cookies and fingerprint) so sites see an ordinary visit. Log in or pass any check there first if a site asks.")
     like_me = o6.checkbox("Look like my browser", True, help="The audit's browser uses your own browser's user agent and language, so sites treat it like a normal visit instead of a robot.")
+with st.expander("Add evidence (optional): sitemap, Tag Manager exports, GA4 events, Android app"):
+    st.caption("Each item makes the audit and the full report more complete. Nothing is uploaded anywhere except into this audit. Files are read, never run.")
+    e1, e2 = st.columns([3, 2])
+    sitemap_in = e1.text_input("Sitemap or site address", key="ask_sitemap", placeholder="https://www.example.com/sitemap.xml (or just the site address)",
+                               help="The tool reads robots.txt and the sitemap, groups the pages into templates and picks pages to audit.")
+    pages_mode = e2.radio("Which pages", ["Top and template pages (recommended)", f"All pages (first {evidence.ALL_CAP})"], key="ask_pages_mode",
+                          help="Template pages: the home page plus one page for each kind of page, biggest kinds first. All pages: a browser audit takes 10 to 20 seconds per page, so it stops at the cap.")
+    top_n = st.slider("How many template pages", 3, 25, 10, key="ask_top_n", disabled=pages_mode.startswith("All"))
+    u1, u2, u3 = st.columns(3)
+    gtm_files = u1.file_uploader("Tag Manager exports (.json)", type=["json"], accept_multiple_files=True, key="ask_gtm_files",
+                                 help="In Tag Manager: Admin, Export Container. Audited offline, no sign-in needed. You can add several.")
+    csv_files = u2.file_uploader("GA4 events (.csv)", type=["csv"], accept_multiple_files=True, key="ask_csv_files",
+                                 help="A GA4 export with the columns Event name, Hostname, Stream name and Event count. Shows which hostnames and streams send which events.")
+    apk_file = u3.file_uploader("Android app (.apk)", type=["apk"], key="ask_apk_file",
+                                help="Reviewed as a zip file for SDKs, permissions, the Firebase app ID and a consent library. Nothing is installed or run.")
 
 
 # ------------------------------------------------------------------------------------------------ doing the work
@@ -157,12 +172,12 @@ def run_plan(plan):
     auditor = core.Auditor(creds, dict(ga4_data=False)) if creds is not None else None
     res = dict(plan=plan, pages=[], containers=None, ga4=None, account=None, notes=[], when=datetime.datetime.now().strftime("%d %b %Y %H:%M"))
     if "page" in plan["scopes"]:
-        for u in plan["urls"][:3]:
+        for u in plan["urls"][:plan.get("max_pages", 3)]:
             r = run_page(u, plan, auditor)
             if r:
                 res["pages"].append(r)
-        if len(plan["urls"]) > 3:
-            res["notes"].append("Only the first 3 addresses were audited. Run the rest in another search.")
+        if len(plan["urls"]) > plan.get("max_pages", 3):
+            res["notes"].append(f"Only the first {plan.get('max_pages', 3)} addresses were audited. Run the rest in another search, or add a sitemap to pick pages by template.")
     if "container" in plan["scopes"]:
         with st.status("Reading Tag Manager containers", expanded=True) as status:
             conts = containers_for(plan["gtm_ids"], auditor, status)
@@ -205,8 +220,59 @@ def run_plan(plan):
     return res
 
 
+def gather_evidence(plan):
+    """Reads the sitemap and uploads. Adds the chosen pages to the plan. Returns the evidence dict (or None) and notes."""
+    ev, notes = {}, []
+    if (sitemap_in or "").strip():
+        with st.spinner("Reading the sitemap..."):
+            sm = evidence.load_sitemap(sitemap_in.strip())
+        notes += sm["notes"]
+        if sm["urls"]:
+            mode = "all" if pages_mode.startswith("All") else "templates"
+            picked, note = evidence.pick_pages(sm["urls"], mode, top_n)
+            if note:
+                notes.append(note)
+            plan["urls"] = list(dict.fromkeys(plan["urls"] + picked))
+            plan["max_pages"] = min(len(plan["urls"]), evidence.ALL_CAP if mode == "all" else max(top_n, len(plan["urls"])))
+            if "page" not in plan["scopes"]:
+                plan["scopes"].append("page")
+            plan["lines"].append(f"Read the sitemap ({len(sm['urls'])} pages), then audit {len(picked)} page(s) chosen as {'the first pages' if mode == 'all' else 'one per template'}.")
+            ev["sitemap"] = dict(source=sm["source"], total=len(sm["urls"]), templates=evidence.group_templates(sm["urls"]), mode=mode, audited=picked)
+    F, conts = [], {}
+    for f in gtm_files or []:
+        try:
+            ff, cont = evidence.export_container(f.getvalue(), f.name)
+            F += ff
+            conts[cont["id"]] = cont
+        except Exception as e:  # noqa: BLE001
+            notes.append(f"{f.name}: {e}")
+    if gtm_files:
+        plan["lines"].append(f"Audit {len(gtm_files)} exported Tag Manager container file(s) offline.")
+    ev["gtm"] = dict(findings=F, containers=conts) if (F or conts) else None
+    evs = []
+    for f in csv_files or []:
+        try:
+            evs.append(evidence.analyze_events_csv(f.getvalue(), f.name))
+        except ValueError as e:
+            notes.append(f"{f.name}: {e}")
+    if evs:
+        plan["lines"].append(f"Review {len(evs)} GA4 events file(s) by hostname and stream.")
+    ev["events"] = evs
+    if apk_file is not None:
+        try:
+            ev["apk"] = evidence.analyze_apk(apk_file.getvalue(), apk_file.name)
+            plan["lines"].append("Review the Android app package for SDKs, permissions and consent.")
+        except ValueError as e:
+            notes.append(f"{apk_file.name}: {e}")
+    has = bool(ev.get("sitemap") or ev.get("gtm") or evs or ev.get("apk"))
+    return (ev if has else None), notes
+
+
 if go:
     plan = query.parse(S.get("ask_q", ""))
+    ev_in, ev_notes = gather_evidence(plan)
+    if ev_in and plan["empty"]:
+        plan["empty"] = False
     if plan["empty"]:
         S.pop("ask_result", None)
         ui.notice("I could not tell what to audit", "Include a website address (example.com), a Tag Manager ID (GTM-XXXX), a GA4 ID (G-XXXX), or say "
@@ -214,6 +280,8 @@ if go:
     else:
         S["ask_result"] = run_plan(plan)
         r = S["ask_result"]
+        r["evidence"] = ev_in
+        r["notes"] += ev_notes
         if save_hist:
             for p in r["pages"]:
                 if p["cap"]:
@@ -276,6 +344,68 @@ def show_page(p, key):
     c2.download_button("Download HTML", consultant.to_html(doc), f"full-report-{doc['host']}-{stamp}.html", "text/html", key=f"dl_full_h_{key}")
     c3.download_button("Download Markdown", consultant.to_markdown(doc).encode("utf-8"), f"full-report-{doc['host']}-{stamp}.md", "text/markdown", key=f"dl_full_m_{key}")
 
+
+def evidence_findings(ev):
+    out = []
+    if not ev:
+        return out
+    out += (ev.get("gtm") or {}).get("findings", [])
+    for e in ev.get("events") or []:
+        out += e["findings"]
+    out += (ev.get("apk") or {}).get("findings", [])
+    return out
+
+
+def full_report(F, key, cap=None, an=None, conts=None, ev=None, url=""):
+    extra = {}
+    if ev:
+        if ev.get("sitemap"):
+            extra["sitemap"] = ev["sitemap"]
+        if ev.get("events"):
+            extra["events"] = ev["events"][0]
+        if ev.get("apk"):
+            extra["apk"] = ev["apk"]["facts"]
+    doc = consultant.build(F, dict(url=url, when=R["when"]), cap, an, conts or {}, extra)
+    stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M")
+    c1, c2, c3 = st.columns(3)
+    c1.download_button("Download PDF", consultant.to_pdf(doc), f"full-report-{doc['host']}-{stamp}.pdf", "application/pdf", key=f"fr_p_{key}", type="primary")
+    c2.download_button("Download HTML", consultant.to_html(doc), f"full-report-{doc['host']}-{stamp}.html", "text/html", key=f"fr_h_{key}")
+    c3.download_button("Download Markdown", consultant.to_markdown(doc).encode("utf-8"), f"full-report-{doc['host']}-{stamp}.md", "text/markdown", key=f"fr_m_{key}")
+
+
+EV = R.get("evidence")
+if EV:
+    ui.section("evidence", "00", "Evidence you added", "Sitemap, exports, events and app files read for this audit.")
+    if EV.get("sitemap"):
+        sm = EV["sitemap"]
+        st.markdown(f"**Sitemap** `{sm['source']}`: {sm['total']} pages in {len(sm['templates'])} templates. "
+                    f"{'First ' + str(len(sm['audited'])) + ' pages' if sm['mode'] == 'all' else 'One page per template'} audited.")
+        st.dataframe(pd.DataFrame([dict(template=t["template"], pages=t["count"], example=t["url"], audited=t["url"] in sm["audited"]) for t in sm["templates"]]),
+                     width="stretch", hide_index=True)
+    if EV.get("gtm"):
+        st.markdown(f"**Tag Manager exports**: {len(EV['gtm']['containers'])} container(s) audited offline.")
+        ui.summary_block(EV["gtm"]["findings"], "Tag Manager exports", "ask_ev_gtm")
+    for i, e in enumerate(EV.get("events") or []):
+        st.markdown(f"**GA4 events** `{e['name']}`: {e['distinct']} distinct events, {e['total']:,} rows.")
+        t1, t2, t3 = st.tabs(["By hostname", "By stream", "Top events"])
+        t1.dataframe(pd.DataFrame(e["hosts"], columns=["hostname", "event rows", "distinct events"]), width="stretch", hide_index=True)
+        t2.dataframe(pd.DataFrame(e["streams"], columns=["stream", "event rows", "distinct events"]), width="stretch", hide_index=True)
+        t3.dataframe(pd.DataFrame(e["events"], columns=["event", "rows"]), width="stretch", hide_index=True)
+        ui.summary_block(e["findings"], f"GA4 events: {e['name']}", f"ask_ev_csv_{i}")
+    if EV.get("apk"):
+        a = EV["apk"]["facts"]
+        st.markdown(f"**Android app** `{a['package'] or a['name']}`: {a['size_mb']} MB, {len(a['sdks'])} SDK(s), {len(a['permissions'])} permission(s).")
+        ui.summary_block(EV["apk"]["findings"], "Android app", "ask_ev_apk")
+if EV or len(R["pages"]) > 1:
+    ui.section("fullreport", "00", "Full report for everything above", "One consultant report covering every page, export, events file and app you added.")
+    allF, allC = [], {}
+    for p in R["pages"]:
+        allF += p["findings"]
+        allC.update(p["containers"])
+    allF += evidence_findings(EV)
+    allC.update((EV or {}).get("gtm", {}) and EV["gtm"]["containers"] or {})
+    first = R["pages"][0] if R["pages"] else None
+    full_report(allF, "all", first["cap"] if first else None, first["an"] if first else None, allC, EV, first["url"] if first else "")
 
 if R["pages"]:
     pages = R["pages"]

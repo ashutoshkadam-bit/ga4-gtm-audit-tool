@@ -146,12 +146,34 @@ _MORE = {
     "dataLayer page context": ("Data layer", "Web development", "S", "Every page pushes page type and language before the container loads."),
 }
 META.update(_MORE)
-AREAS = ["Collection", "Data layer", "GA4 configuration", "Tag Manager hygiene", "Consent and privacy", "Security", "Performance", "Network health", "Search and content", "Access"]
+_EV = {
+    "page_view in export": ("Data layer", "Tag management", "S", "page_view events appear for every web stream in a new export of the last 7 days."),
+    "Non-production hostnames": ("GA4 configuration", "Analytics", "S", "No test or staging hostname appears in a new export of the last 14 days."),
+    "Hostnames in export": ("GA4 configuration", "Analytics", "S", "Every hostname in the export is documented as belonging to the property."),
+    "Streams in export": ("GA4 configuration", "Analytics", "S", "The export includes the stream name."),
+    "Event naming in export": ("Data layer", "Analytics", "M", "All event names are lowercase snake_case in a new export."),
+    "Reserved event names": ("Data layer", "Analytics", "S", "No event uses a reserved prefix or exceeds 40 characters."),
+    "Event volume limits": ("GA4 configuration", "Analytics", "M", "Distinct events stay under 400."),
+    "Key events in export": ("GA4 configuration", "Analytics", "S", "Each business goal has an event marked as a key event."),
+    "App stream events": ("App", "Mobile development", "S", "screen_view events appear for the app stream."),
+    "Firebase Analytics SDK": ("App", "Mobile development", "M", "App events reach DebugView from a release build."),
+    "Google app ID in app": ("App", "Mobile development", "S", "The release build contains a Firebase app ID linked to the app stream."),
+    "Analytics SDKs bundled": ("App", "Mobile development", "M", "Every bundled SDK is listed with a purpose and an owner."),
+    "Advertising ID permission": ("App", "Mobile development", "S", "The permission matches the SDKs in use and the Play data safety form."),
+    "Sensitive permissions": ("App", "Mobile development", "M", "Only permissions the app needs are declared."),
+    "App consent library": ("App", "Mobile development", "L", "Analytics start only after the consent choice, verified in DebugView."),
+    "App analytics collection flags": ("App", "Mobile development", "S", "Collection flags match the consent design."),
+    "Network security config": ("App", "Mobile development", "S", "A network security config blocks clear-text traffic."),
+    "GA4 events export": ("GA4 configuration", "Analytics", "S", "The events export is reviewed."),
+    "App package": ("App", "Mobile development", "S", "The package is identified."),
+}
+META.update(_EV)
+AREAS = ["Collection", "Data layer", "GA4 configuration", "Tag Manager hygiene", "Consent and privacy", "Security", "Performance", "Network health", "Search and content", "App", "Access"]
 LEGAL = {"Consent and privacy"}
 P0_CHECKS = {"HTTPS", "Mixed content", "dataLayer personal data"}
 DEFAULT_OWNER = {"Collection": "Tag management", "Data layer": "Web development", "GA4 configuration": "Analytics",
                  "Tag Manager hygiene": "Tag management", "Consent and privacy": "Legal and tag management", "Security": "Security",
-                 "Performance": "Web development", "Network health": "Web development", "Search and content": "Web development", "Access": "Infrastructure"}
+                 "Performance": "Web development", "Network health": "Web development", "Search and content": "Web development", "App": "Mobile development", "Access": "Infrastructure"}
 EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+(?:@|%40)[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 
 
@@ -241,9 +263,13 @@ def _why_area(area, c):
     return f"{c['FAIL']} failed, {c['WARN']} warnings, {c['PASS']} passed."
 
 
-def build(findings, meta=None, cap=None, an=None, containers=None):
+def build(findings, meta=None, cap=None, an=None, containers=None, extra=None):
     """Builds the document dict. findings: list of finding dicts. meta: title, url, when, device. cap/an/containers optional."""
     meta = dict(meta or {})
+    extra = extra or {}
+    ev, apk, sm = extra.get("events"), extra.get("apk"), extra.get("sitemap")
+    order = ["exec", "scope", "arch"] + (["events"] if ev else []) + ["layer", "p0", "p1", "p2"] + (["apk"] if apk else []) + ["roadmap", "legal"]
+    num = {k: i + 1 for i, k in enumerate(order)}
     findings = list(findings) + pii_findings(cap)
     containers = containers or {}
     iss = issues(findings)
@@ -288,7 +314,7 @@ def build(findings, meta=None, cap=None, an=None, containers=None):
     T(["Level", "Meaning", "Target"], [[k, v[1], v[2]] for k, v in SEV.items()] + [["Legal track", "Consent and privacy items. Handled separately by legal and privacy owners, not ranked against the technical levels.", "Parallel"]])
 
     # 1 executive summary
-    H(2, "1. Executive summary")
+    H(2, f"{num['exec']}. Executive summary")
     H(3, "Direct answers")
     dl_txt = (f"Yes. {sum(dl_events.values())} pushes with {len(dl_events)} distinct events were seen: " + ", ".join(f"{k} x{v}" for k, v in sorted(dl_events.items(), key=lambda kv: -kv[1])[:6]) + ".") if dl_events else \
         ("No dataLayer pushes were seen on the captured page." if cap else "Not checked, because no page was captured.")
@@ -302,7 +328,7 @@ def build(findings, meta=None, cap=None, an=None, containers=None):
          ("Yes. " + (f"{n_cont} container(s) were read. " if n_cont else "No container configuration was read, but ") + "no load failure was seen on the page." if cap else
           (f"{n_cont} container(s) were read. Load behaviour needs a page capture." if n_cont else "Not checked."))],
         ["What should be fixed first?", ("; ".join(f"{i['id']} {i['check']}" for i in first) + ".") if first else "Nothing urgent was found."],
-        ["Is consent handled correctly?", f"{n_legal} consent or privacy issue(s) need a decision from legal and privacy owners. See section 9." if n_legal else "No consent issue was detected. A consent test still needs a clean browser profile."]])
+        ["Is consent handled correctly?", f"{n_legal} consent or privacy issue(s) need a decision from legal and privacy owners. See section {num['legal']}." if n_legal else "No consent issue was detected. A consent test still needs a clean browser profile."]])
     H(3, "Priority themes")
     themes = collections.OrderedDict()
     for i in iss:
@@ -317,12 +343,21 @@ def build(findings, meta=None, cap=None, an=None, containers=None):
     P(f"Effort: {EFFORT}.")
 
     # 2 scope
-    H(2, "2. Scope, method and limits")
+    H(2, f"{num['scope']}. Scope, method and limits")
     rows = []
     if cap:
         rows.append(["Page capture", f"Loaded the page in a real browser and recorded {len(reqs)} network requests, console messages, CSP reports and dataLayer pushes."])
     if containers:
         rows.append(["Containers", f"Read {n_cont} Tag Manager container(s): {n_tags} tags, triggers, variables and the IDs they use."])
+    if sm:
+        rows.append(["Sitemap", f"Read {sm.get('source') or 'the sitemap'}: {sm.get('total', 0)} pages in {len(sm.get('templates', []))} templates. {len(sm.get('audited', []))} page(s) were audited ({'all pages up to the cap' if sm.get('mode') == 'all' else 'one per template'})."])
+    if ev:
+        rows.append(["GA4 events export", f"{ev['distinct']} distinct events and {ev['total']:,} rows read from {ev.get('name', 'the file')}."])
+    if apk:
+        rows.append(["Android app", f"Static review of {apk.get('name', 'the APK')} ({apk.get('size_mb', 0)} MB)."])
+    exp = [k for k, c in containers.items() if c.get("source") == "exported file"]
+    if exp:
+        rows.append(["Tag Manager exports", f"{len(exp)} exported container file(s) audited offline: {', '.join(exp[:6])}."])
     rows.append(["Rules", f"Applied {len(findings)} checks to the evidence. Each issue links to a source in the appendix."])
     T(["Layer", "What was done"], rows)
     L([report.LIMITS, "One page was captured, so other templates may differ. Run the audit on the home, a list, a detail and a conversion page.",
@@ -330,7 +365,7 @@ def build(findings, meta=None, cap=None, an=None, containers=None):
        "Nothing behind a login, and no mobile app, was audited."])
 
     # 3 architecture
-    H(2, "3. Measurement architecture")
+    H(2, f"{num['arch']}. Measurement architecture")
     if containers:
         T(["Container", "Source", "Version", "Tags", "Triggers", "Variables", "IDs"],
           [[c.get("id", k), c.get("source", ""), str(c.get("version", "")), str(len(c.get("tags", []))), str(c.get("counts", {}).get("triggers", len(c.get("triggers", [])))),
@@ -358,7 +393,18 @@ def build(findings, meta=None, cap=None, an=None, containers=None):
             L([n for n in names if n][:25])
 
     # 4 dataLayer vs GTM vs GA4
-    H(2, "4. How events are recorded: dataLayer, Tag Manager, GA4")
+    if ev:
+        H(2, f"{num['events']}. GA4 data profile")
+        P(f"From the uploaded events export **{ev.get('name', '')}**: {ev['distinct']} distinct events, {ev['total']:,} event rows.")
+        if ev["hosts"]:
+            H(3, "Events by hostname")
+            T(["Hostname", "Event rows", "Distinct events"], [[h, f"{n:,}", str(d)] for h, n, d in ev["hosts"][:25]])
+        if ev["streams"]:
+            H(3, "Events by data stream")
+            T(["Stream", "Event rows", "Distinct events"], [[h, f"{n:,}", str(d)] for h, n, d in ev["streams"][:15]])
+        H(3, "Top events")
+        T(["Event", "Rows"], [[e, f"{int(n):,}"] for e, n in ev["events"][:20]])
+    H(2, f"{num['layer']}. How events are recorded: dataLayer, Tag Manager, GA4")
     T(["Route", "What it means", "Seen"], [
         ["dataLayer push", "The site announces an event. Tag Manager reads it.", f"{len(dl_events)} distinct events" if cap else "Not captured"],
         ["Tag Manager tag", "A tag sends the event on to GA4 or an ad platform.", f"{n_tags} tags" if n_cont else "Not read"],
@@ -372,18 +418,24 @@ def build(findings, meta=None, cap=None, an=None, containers=None):
        "Every event is registered in the tracking plan with its parameters, owner and test."])
 
     # 5-7 findings by severity
-    n = 5
     for sev in ("P0", "P1", "P2"):
-        H(2, f"{n}. {sev} findings: {SEV[sev][1].lower()}")
+        H(2, f"{num[sev.lower()]}. {sev} findings: {SEV[sev][1].lower()}")
         sub = [i for i in iss if i["sev"] == sev and not i["legal"]]
         if not sub:
             P("No findings at this level.")
         for i in sub:
             B.append(("finding", i, _evidence(i["rows"])))
-        n += 1
+    if apk:
+        H(2, f"{num['apk']}. Android app audit")
+        P("A static review of the uploaded app package. Nothing was run. Findings for the app appear in the issue register with the area App.")
+        T(["Item", "Detail"], [["Package", apk.get("package") or "not found"], ["File", apk.get("name", "")], ["Size", f"{apk.get('size_mb', 0)} MB"],
+                               ["Firebase app ID", (apk.get("app_id") or "not found")[:14] + ("..." if apk.get("app_id") else "")],
+                               ["SDKs found", ", ".join(apk.get("sdks") or []) or "none"], ["Consent library", ", ".join(apk.get("consent") or []) or "none found"]])
+        pm = [p.rsplit(".", 1)[-1] for p in apk.get("permissions") or []]
+        P("Permissions declared: " + (", ".join(pm) if pm else "none found") + ".")
 
     # 8 roadmap
-    H(2, "8. Fix plan and roadmap")
+    H(2, f"{num['roadmap']}. Fix plan and roadmap")
     plan = [["Week 1", "P0", ", ".join(i["id"] for i in iss if i["sev"] == "P0" and not i["legal"]) or "None"],
             ["Weeks 2 to 3", "P1 quick wins (effort S)", ", ".join(i["id"] for i in iss if i["sev"] == "P1" and i["effort"] == "S" and not i["legal"]) or "None"],
             ["Weeks 3 to 6", "P1 larger items", ", ".join(i["id"] for i in iss if i["sev"] == "P1" and i["effort"] != "S" and not i["legal"]) or "None"],
@@ -400,7 +452,7 @@ def build(findings, meta=None, cap=None, an=None, containers=None):
        "A staging site or a test window to verify each fix before release."])
 
     # 9 legal
-    H(2, "9. Legal and consent track")
+    H(2, f"{num['legal']}. Legal and consent track")
     lg = [i for i in iss if i["legal"]]
     if lg:
         T(["ID", "Finding", "Evidence", "Owner", "Effort"], [[i["id"], i["check"], _evidence(i["rows"], 2)[0], i["owner"], i["effort"]] for i in lg])
@@ -413,6 +465,10 @@ def build(findings, meta=None, cap=None, an=None, containers=None):
     # appendices
     H(2, "Appendix A: Pages and coverage")
     T(["Item", "Detail"], [["Page", meta.get("url") or host], ["Final host", host], ["HTTP status", str((cap or {}).get("status", "n/a"))], ["Device", meta.get("device") or "n/a"]])
+    if sm:
+        H(3, "Sitemap and page coverage")
+        P(f"{sm.get('total', 0)} pages were found in the sitemap. Template means the first path segment and depth, so one page can stand for many similar ones.")
+        T(["Template", "Pages in sitemap", "Example", "Audited"], [[t["template"], str(t["count"]), t["url"], "Yes" if t["url"] in sm.get("audited", []) else "No"] for t in sm.get("templates", [])[:40]])
     H(2, "Appendix B: Container observations")
     if containers:
         for k, c in containers.items():
