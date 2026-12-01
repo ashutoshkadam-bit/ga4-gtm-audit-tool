@@ -268,6 +268,11 @@ def build(findings, meta=None, cap=None, an=None, containers=None):
 
     B.append(("title", f"{host}: analytics and tag management audit"))
     P(f"Audit of measurement on **{host}**: data layer, Tag Manager, GA4, network, security and consent. Prepared by the GA4 and GTM Audit Tool, read-only.")
+    B.append(("kpis", [("Health score", f"{score}", {"Good": "good", "Fair": "warn", "Poor": "warn", "Critical": "bad"}[overall], overall),
+                       ("P0", str(n_p["P0"]), "bad" if n_p["P0"] else "good", "this week"), ("P1", str(n_p["P1"]), "bad" if n_p["P1"] else "good", "2 to 6 weeks"),
+                       ("P2", str(n_p["P2"]), "warn" if n_p["P2"] else "good", "6 to 12 weeks"), ("Legal", str(n_legal), "warn" if n_legal else "good", "consent track"),
+                       ("Checks passed", str(counts["PASS"]), "good", f"of {len(findings)}")]))
+    B.append(("toc",))
     T(["Item", "Detail"], [
         ["Report date", when], ["Subject", meta.get("url") or host],
         ["Coverage", meta.get("coverage") or ("One page captured in a real browser" + (f" ({meta.get('device')})" if meta.get("device") else "") if cap else "Account and container configuration")],
@@ -374,12 +379,7 @@ def build(findings, meta=None, cap=None, an=None, containers=None):
         if not sub:
             P("No findings at this level.")
         for i in sub:
-            H(3, f"{i['id']} {i['check']}")
-            P("**Evidence**")
-            L(_evidence(i["rows"]))
-            P("**Why it matters.** " + i["why"])
-            P("**Fix.** " + i["fix"])
-            P(f"Owner: {i['owner']} | Effort: {i['effort']}")
+            B.append(("finding", i, _evidence(i["rows"])))
         n += 1
 
     # 8 roadmap
@@ -433,6 +433,19 @@ def build(findings, meta=None, cap=None, an=None, containers=None):
     return dict(blocks=B, issues=iss, host=host, when=when, score=score, rating=overall, counts=dict(counts))
 
 
+# ---------------------------------------------------------------- shared helpers
+def _label(i):
+    return "Legal" if i["legal"] else i["sev"]
+
+
+def _anchor(text):
+    return re.sub(r"[^a-z0-9]+", "-", str(text).lower()).strip("-")
+
+
+def _sections(doc):
+    return [b[2] for b in doc["blocks"] if b[0] == "h" and b[1] == 2]
+
+
 # ---------------------------------------------------------------- Markdown
 def _cell(t):
     return str(t).replace("|", "/").replace("\n", " ")
@@ -450,6 +463,18 @@ def to_markdown(doc):
             out += [b[1], ""]
         elif k == "ul":
             out += [f"- {x}" for x in b[1]] + [""]
+        elif k == "kpis":
+            out += ["| " + " | ".join(x[0] for x in b[1]) + " |", "|" + "---|" * len(b[1]), "| " + " | ".join(f"{x[1]} ({x[3]})" for x in b[1]) + " |", ""]
+        elif k == "toc":
+            out += ["## Contents", ""] + [f"{n}. {s}" for n, s in enumerate(_sections(doc), 1)] + [""]
+        elif k == "finding":
+            i, ev = b[1], b[2]
+            out += [f"### {i['id']} {i['check']}", "", f"Severity: {_label(i)} | Area: {i['area']} | Status: {i['status']} | Owner: {i['owner']} | Effort: {i['effort']}", "",
+                    "**Evidence**", ""] + [f"- {x}" for x in ev] + ["", "**Why it matters.** " + i["why"], "", "**Fix.** " + i["fix"], "",
+                                                                    "**Done when.** " + i["done"], ""]
+            if i["source"]:
+                out += [f"**Source.** [{i['source'][0]}]({i['source'][1]})", ""]
+            out += [f"Owner: {i['owner']} | Effort: {i['effort']}", ""]
         elif k == "table":
             out += ["| " + " | ".join(b[1]) + " |", "|" + "---|" * len(b[1])] + ["| " + " | ".join(_cell(c) for c in r) + " |" for r in b[2]] + [""]
     return "\n".join(out)
@@ -462,14 +487,25 @@ def _inline(t):
 
 
 _BADGE = {"P0": "#ee0000", "P1": "#d97706", "P2": "#0070f3", "Legal": "#7928ca"}
-CSS = """:root{color-scheme:light}body{font:15px/1.6 Geist,Inter,system-ui,sans-serif;color:#171717;background:#fff;margin:0}
-main{max-width:900px;margin:0 auto;padding:2.5rem 1.2rem 4rem}h1{font-size:2rem;letter-spacing:-.04em;margin:0 0 .5rem}
-h2{font-size:1.35rem;letter-spacing:-.03em;margin:2.4rem 0 .6rem;padding-top:1rem;border-top:1px solid #ebebeb}h3{font-size:1.05rem;margin:1.5rem 0 .4rem}
-table{border-collapse:collapse;width:100%;margin:.6rem 0 1rem;font-size:.88rem}th,td{border:1px solid #ebebeb;padding:.45rem .65rem;text-align:left;vertical-align:top}
-th{background:#fafafa;font-weight:600}td strong{font-weight:600}ul{padding-left:1.2rem}li{margin:.2rem 0}p{margin:.5rem 0}
-.b{display:inline-block;padding:0 .5rem;border-radius:999px;color:#fff;font-size:.75rem;font-weight:600}
-.foot{margin-top:3rem;font-size:.8rem;color:#888;border-top:1px solid #ebebeb;padding-top:.8rem}
-@media print{main{max-width:none;padding:0}h2{break-after:avoid}table,h3+p,h3+ul{break-inside:avoid}}"""
+_TONE = {"good": "#0a7d33", "warn": "#b45309", "bad": "#ee0000", "info": "#666"}
+CSS = """:root{color-scheme:light}*{box-sizing:border-box}body{font:15px/1.65 Geist,Inter,system-ui,sans-serif;color:#171717;background:#fff;margin:0}
+main{max-width:920px;margin:0 auto;padding:2.5rem 1.2rem 4rem}h1{font-size:2.1rem;letter-spacing:-.045em;margin:0 0 .6rem;line-height:1.15}
+h2{font-size:1.4rem;letter-spacing:-.03em;margin:2.6rem 0 .7rem;padding:1rem 0 0;border-top:2px solid #171717}h3{font-size:1.05rem;margin:1.6rem 0 .4rem}
+table{border-collapse:collapse;width:100%;margin:.6rem 0 1.1rem;font-size:.88rem}th,td{border:1px solid #e5e5e5;padding:.5rem .7rem;text-align:left;vertical-align:top}
+th{background:#f5f5f5;font-weight:600}tbody tr:nth-child(even) td{background:#fafafa}ul{padding-left:1.2rem}li{margin:.25rem 0}p{margin:.5rem 0}
+.b{display:inline-block;padding:0 .55rem;border-radius:999px;color:#fff;font-size:.75rem;font-weight:600;white-space:nowrap}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:.7rem;margin:1.2rem 0}
+.kpi{border:1px solid #e5e5e5;border-left:4px solid var(--c);border-radius:8px;padding:.7rem .9rem}
+.kpi .l{font-size:.7rem;text-transform:uppercase;letter-spacing:.07em;color:#666}.kpi .v{font-size:1.9rem;font-weight:600;letter-spacing:-.04em;color:var(--c);line-height:1.2}.kpi .d{font-size:.78rem;color:#666}
+.toc{border:1px solid #e5e5e5;border-radius:8px;padding:.8rem 1.2rem;background:#fafafa;margin:1rem 0;columns:2}.toc a{color:#171717;text-decoration:none}.toc li{break-inside:avoid}
+.card{border:1px solid #e5e5e5;border-left:5px solid var(--c);border-radius:8px;padding:1rem 1.2rem;margin:1.1rem 0;break-inside:avoid-page}
+.card h3{margin:0 0 .5rem;font-size:1.1rem}.meta{display:flex;flex-wrap:wrap;gap:.4rem;margin:.2rem 0 .8rem;font-size:.78rem}
+.meta span{border:1px solid #e5e5e5;border-radius:999px;padding:0 .6rem;background:#fafafa}.card .k{font-size:.72rem;text-transform:uppercase;letter-spacing:.07em;color:#666;margin:.8rem 0 .2rem;font-weight:600}
+.card ul{margin:.2rem 0}.card .done{background:#f0fdf4;border:1px solid #bbf7d0;border-radius:6px;padding:.4rem .7rem}
+.foot{margin-top:3rem;font-size:.8rem;color:#888;border-top:1px solid #e5e5e5;padding-top:.8rem}
+@media print{main{max-width:none;padding:0}h2{break-after:avoid;break-before:auto}table{break-inside:auto}tr{break-inside:avoid}.card{break-inside:avoid}
+body{-webkit-print-color-adjust:exact;print-color-adjust:exact}a{color:inherit}}
+@media (max-width:640px){.toc{columns:1}}"""
 
 
 def _td(c):
@@ -486,11 +522,25 @@ def to_html(doc):
         if k == "title":
             out.append(f"<h1>{_inline(b[1])}</h1>")
         elif k == "h":
-            out.append(f"<h{b[1]}>{_inline(b[2])}</h{b[1]}>")
+            out.append(f'<h{b[1]} id="{_anchor(b[2])}">{_inline(b[2])}</h{b[1]}>')
         elif k == "p":
             out.append(f"<p>{_inline(b[1])}</p>")
         elif k == "ul":
             out.append("<ul>" + "".join(f"<li>{_inline(x)}</li>" for x in b[1]) + "</ul>")
+        elif k == "kpis":
+            out.append('<div class="kpis">' + "".join(f'<div class="kpi" style="--c:{_TONE[x[2]]}"><div class="l">{html.escape(x[0])}</div><div class="v">{html.escape(x[1])}</div>'
+                                                    f'<div class="d">{html.escape(x[3])}</div></div>' for x in b[1]) + "</div>")
+        elif k == "toc":
+            out.append('<h2 id="contents">Contents</h2><ol class="toc">' + "".join(f'<li><a href="#{_anchor(s)}">{html.escape(s)}</a></li>' for s in _sections(doc)) + "</ol>")
+        elif k == "finding":
+            i, ev = b[1], b[2]
+            c = _BADGE[_label(i)]
+            src = f'<div class="k">Source</div><a href="{html.escape(i["source"][1])}">{html.escape(i["source"][0])}</a>' if i["source"] else ""
+            out.append(f'<div class="card" style="--c:{c}" id="{i["id"].lower()}"><h3><span class="b" style="background:{c}">{_label(i)}</span> {i["id"]} {html.escape(i["check"])}</h3>'
+                       f'<div class="meta"><span>Area: {html.escape(i["area"])}</span><span>Status: {i["status"]}</span><span>Owner: {html.escape(i["owner"])}</span><span>Effort: {i["effort"]}</span></div>'
+                       f'<div class="k">Evidence</div><ul>{"".join(f"<li>{_inline(x)}</li>" for x in ev)}</ul>'
+                       f'<div class="k">Why it matters</div><p>{html.escape(i["why"])}</p><div class="k">Fix</div><p>{html.escape(i["fix"])}</p>'
+                       f'<div class="k">Done when</div><div class="done">{html.escape(i["done"])}</div>{src}</div>')
         elif k == "table":
             out.append("<table><thead><tr>" + "".join(f"<th>{_inline(h)}</th>" for h in b[1]) + "</tr></thead><tbody>" +
                        "".join("<tr>" + "".join(f"<td>{_td(c)}</td>" for c in r) + "</tr>" for r in b[2]) + "</tbody></table>")
@@ -499,3 +549,162 @@ def to_html(doc):
             f"<title>{html.escape(doc['host'])} audit report</title><style>{CSS}</style></head><body><main>{''.join(out)}"
             f'<div class="foot">Generated {html.escape(doc["when"])} by the GA4 and GTM Audit Tool v{__version__}. Use your browser\'s Print to save as PDF.</div></main></body></html>')
     return page.encode("utf-8")
+
+
+# ---------------------------------------------------------------- PDF
+def _t(s):
+    """Core PDF fonts are Latin-1 only, so map other characters to plain ones."""
+    s = str(s).replace("’", "'").replace("‘", "'").replace("“", '"').replace("”", '"').replace("–", "-").replace("—", "-").replace("…", "...")
+    return s.encode("latin-1", "replace").decode("latin-1")
+
+
+def _rgb(h):
+    return tuple(int(h[n:n + 2], 16) for n in (1, 3, 5))
+
+
+def to_pdf(doc):
+    """A paginated A4 PDF with a cover page, contents, severity-coloured finding cards and tables. Needs fpdf2."""
+    from fpdf import FPDF, FontFace
+    from fpdf.enums import XPos, YPos
+
+    from . import __version__
+
+    class Doc(FPDF):
+        def footer(self):
+            if self.page_no() == 1:
+                return
+            self.set_y(-12)
+            self.set_font("Helvetica", "", 8)
+            self.set_text_color(130)
+            self.cell(0, 6, _t(f"{doc['host']} audit report | {doc['when']}"), align="L")
+            self.cell(0, 6, f"Page {self.page_no()}", align="R")
+
+    pdf = Doc(format="A4")
+    pdf.set_auto_page_break(True, margin=16)
+    pdf.set_margins(16, 16, 16)
+    pdf.add_page()
+    W = pdf.w - 32
+    nl = dict(new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+
+    def para(text, size=10, style="", h=5.2, color=(23, 23, 23)):
+        pdf.set_font("Helvetica", style, size)
+        pdf.set_text_color(*color)
+        pdf.multi_cell(W, h, _t(text), markdown=True, **nl)
+
+    def heading(level, text):
+        if level == 2:
+            if pdf.get_y() > 235:
+                pdf.add_page()
+            pdf.ln(4)
+            pdf.set_draw_color(23, 23, 23)
+            pdf.set_line_width(0.5)
+            pdf.line(16, pdf.get_y(), 16 + W, pdf.get_y())
+            pdf.ln(2)
+            para(text, 15, "B", 7)
+        else:
+            pdf.ln(2)
+            para(text, 11.5, "B", 6)
+        pdf.ln(1)
+
+    # cover
+    kp = next((b for b in doc["blocks"] if b[0] == "kpis"), None)
+    pdf.ln(30)
+    pdf.set_font("Helvetica", "", 10)
+    pdf.set_text_color(0, 112, 243)
+    pdf.cell(0, 6, "ANALYTICS AND TAG MANAGEMENT AUDIT", **nl)
+    pdf.ln(2)
+    para(doc["host"], 28, "B", 12)
+    pdf.ln(2)
+    para(f"Report date {doc['when']}", 11, "", 6, (100, 100, 100))
+    pdf.ln(10)
+    tone = {"good": (10, 125, 51), "warn": (180, 83, 9), "bad": (238, 0, 0), "info": (102, 102, 102)}
+    if kp:
+        bw = W / len(kp[1])
+        y0 = pdf.get_y()
+        for n, (lab, val, tn, sub) in enumerate(kp[1]):
+            x = 16 + n * bw
+            pdf.set_fill_color(*tone[tn])
+            pdf.rect(x, y0, 1.2, 22, "F")
+            pdf.set_xy(x + 3, y0)
+            pdf.set_font("Helvetica", "", 7)
+            pdf.set_text_color(110)
+            pdf.cell(bw - 4, 5, _t(lab.upper()))
+            pdf.set_xy(x + 3, y0 + 5)
+            pdf.set_font("Helvetica", "B", 20)
+            pdf.set_text_color(*tone[tn])
+            pdf.cell(bw - 4, 9, _t(val))
+            pdf.set_xy(x + 3, y0 + 14)
+            pdf.set_font("Helvetica", "", 7)
+            pdf.set_text_color(110)
+            pdf.cell(bw - 4, 5, _t(sub))
+        pdf.set_y(y0 + 30)
+    para(f"Overall rating: {doc['rating']} ({doc['score']} out of 100). Read-only audit prepared by the GA4 and GTM Audit Tool v{__version__}.", 10, "", 5.5, (80, 80, 80))
+    pdf.add_page()
+    heading(2, "Contents")
+    for n, s in enumerate(_sections(doc), 1):
+        para(f"{n}. {s}", 10.5, "", 6.5)
+
+    cols = {"P0": (238, 0, 0), "P1": (217, 119, 6), "P2": (0, 112, 243), "Legal": (121, 40, 202)}
+    for b in doc["blocks"][2:]:
+        k = b[0]
+        if k in ("kpis", "toc", "title"):
+            continue
+        if k == "h":
+            heading(b[1], b[2])
+        elif k == "p":
+            para(b[1])
+            pdf.ln(1)
+        elif k == "ul":
+            for x in b[1]:
+                para(f"- {x}", 10, "", 5)
+            pdf.ln(1)
+        elif k == "table":
+            pdf.set_font("Helvetica", "", 8.5)
+            pdf.set_fill_color(250, 250, 250)
+            pdf.set_text_color(23, 23, 23)
+            n = len(b[1])
+            wide = max(range(n), key=lambda c: max(len(str(r[c])) for r in b[2]) if b[2] else 0)
+            widths = [1.0] * n
+            widths[wide] = 3.2
+            tot = sum(widths)
+            with pdf.table(col_widths=[w / tot * W for w in widths], text_align="LEFT", line_height=4.6, first_row_as_headings=True, cell_fill_color=(250, 250, 250), cell_fill_mode="EVEN_ROWS",
+                           headings_style=FontFace(emphasis="BOLD", fill_color=(240, 240, 240))) as t:
+                r0 = t.row()
+                for h in b[1]:
+                    r0.cell(_t(h))
+                for r in b[2]:
+                    rw = t.row()
+                    for c in r:
+                        rw.cell(_t(c))
+            pdf.ln(3)
+        elif k == "finding":
+            i, ev = b[1], b[2]
+            c = cols[_label(i)]
+            if pdf.get_y() > 220:
+                pdf.add_page()
+            pdf.ln(3)
+            y0 = pdf.get_y()
+            pdf.set_font("Helvetica", "B", 9)
+            pdf.set_fill_color(*c)
+            pdf.set_text_color(255, 255, 255)
+            pdf.cell(11, 5.5, _label(i), fill=True, align="C")
+            pdf.set_text_color(23, 23, 23)
+            pdf.set_font("Helvetica", "B", 11.5)
+            pdf.cell(0, 5.5, _t(f"  {i['id']}  {i['check']}"), **nl)
+            para(f"Area: {i['area']}   |   Status: {i['status']}   |   Owner: {i['owner']}   |   Effort: {i['effort']}", 8.5, "", 4.5, (100, 100, 100))
+            pdf.ln(1)
+            para("**Evidence**", 9.5, "", 5)
+            for x in ev:
+                para(f"- {x}", 9.5, "", 4.8)
+            para("**Why it matters.** " + i["why"], 9.5, "", 4.8)
+            para("**Fix.** " + i["fix"], 9.5, "", 4.8)
+            para("**Done when.** " + i["done"], 9.5, "", 4.8, (10, 100, 40))
+            if i["source"]:
+                para(f"Source: {i['source'][0]}", 8.5, "I", 4.5, (100, 100, 100))
+            y1 = pdf.get_y()
+            if pdf.page == pdf.page_no():
+                pdf.set_fill_color(*c)
+                pdf.rect(14, y0, 1.1, max(1, y1 - y0), "F")
+            pdf.ln(2)
+    out = pdf.output()
+    return bytes(out)

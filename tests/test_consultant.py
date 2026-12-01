@@ -28,3 +28,11 @@ def test_html_escapes_and_prints():
     doc = consultant.build([F("Caching", "WARN", "<script>alert(1)</script>")], {}, None, None, None)
     h = consultant.to_html(doc).decode()
     assert "<script>alert" not in h and "&lt;script&gt;" in h and "@media print" in h
+
+
+def test_pdf_and_cards():
+    doc = consultant.build(FIND, dict(url="https://a.com"), CAP, None, CONT)
+    pdf = consultant.to_pdf(doc)
+    assert pdf[:5] == b"%PDF-" and len(pdf) > 3000
+    h = consultant.to_html(doc).decode()
+    assert 'class="card"' in h and 'class="kpis"' in h and 'id="contents"' in h and "Done when" in h

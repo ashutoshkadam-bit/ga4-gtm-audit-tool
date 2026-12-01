@@ -11,3 +11,4 @@ playwright==1.65.2
 cryptography==50.0.2
 sqlalchemy==2.1.9
 psycopg[binary]==3.3.9
+fpdf2==2.9.0

@@ -271,9 +271,10 @@ def show_page(p, key):
     doc = consultant.build(F, dict(url=p["url"], when=R["when"]), cap, an, p["containers"])
     st.markdown("**Full consultant report**: executive summary, issue register, evidence, fixes, roadmap and acceptance tests.")
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M")
-    c1, c2 = st.columns(2)
-    c1.download_button("Full audit report (.html, print to PDF)", consultant.to_html(doc), f"full-report-{doc['host']}-{stamp}.html", "text/html", key=f"dl_full_h_{key}", type="primary")
-    c2.download_button("Full audit report (.md)", consultant.to_markdown(doc).encode("utf-8"), f"full-report-{doc['host']}-{stamp}.md", "text/markdown", key=f"dl_full_m_{key}")
+    c1, c2, c3 = st.columns(3)
+    c1.download_button("Download PDF", consultant.to_pdf(doc), f"full-report-{doc['host']}-{stamp}.pdf", "application/pdf", key=f"dl_full_p_{key}", type="primary")
+    c2.download_button("Download HTML", consultant.to_html(doc), f"full-report-{doc['host']}-{stamp}.html", "text/html", key=f"dl_full_h_{key}")
+    c3.download_button("Download Markdown", consultant.to_markdown(doc).encode("utf-8"), f"full-report-{doc['host']}-{stamp}.md", "text/markdown", key=f"dl_full_m_{key}")
 
 
 if R["pages"]:
