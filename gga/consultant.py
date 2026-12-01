@@ -498,7 +498,150 @@ def build(findings, meta=None, cap=None, an=None, containers=None, extra=None):
     L([f"{t}: {u}" for t, u in src] or ["None."])
     H(2, "Appendix D: Fix register with acceptance tests")
     T(["ID", "Fix", "Done when", "Window", "Owner", "Effort"], [[i["id"], i["check"], i["done"], "7 days" if i["sev"] != "P2" else "14 days", i["owner"], i["effort"]] for i in iss] or [["-", "-", "-", "-", "-", "-"]])
+    if extra.get("complete"):
+        _complete(B, findings, extra, containers)
     return dict(blocks=B, issues=iss, host=host, when=when, score=score, rating=overall, counts=dict(counts))
+
+
+# ---------------------------------------------------------------- complete record (Part II)
+def _cut(s, n=160):
+    s = " ".join(str(s).split())
+    return s if len(s) <= n else s[:n - 1] + "…"
+
+
+def _walk(n, out, depth=0, cap=[0], limit=1200):
+    """Flattens a workflow tree to indented rows: (depth, status, title, summary, facts, table)."""
+    if cap[0] >= limit:
+        return
+    cap[0] += 1
+    out.append((depth, n.get("status", ""), n.get("title", ""), n.get("summary", ""), n.get("facts") or [], n.get("table")))
+    for c in n.get("children") or []:
+        _walk(c, out, depth + 1, cap, limit)
+
+
+def _complete(B, findings, extra, containers):
+    """Part II: the full record behind the report. Everything that was captured or read, in reading order."""
+    H = lambda lv, t: B.append(("h", lv, t))
+    P = lambda t: B.append(("p", t))
+    T = lambda head, rows: B.append(("table", head, rows))
+    L = lambda items: B.append(("ul", items))
+    pages = [p for p in extra.get("pages") or []]
+    H(2, "Part II. Complete technical record")
+    P("Everything the audit captured or read, in the order it was gathered. Part I (above) is the decision-ready report; this part is the evidence behind it. "
+      "Long lists are cut where noted so the file stays readable; the capture JSON holds the full data.")
+
+    # E. page by page
+    H(2, "Appendix E: Page-by-page technical record")
+    if not pages:
+        P("No page was captured in a browser.")
+    for n, p in enumerate(pages, 1):
+        cap, an = p.get("cap") or {}, p.get("an") or {}
+        H(3, f"E{n}. {p.get('url') or an.get('page_host', 'page')}")
+        if p.get("limited") or not cap:
+            P("This page had a limited check only (no real browser was available), so network, console, cookie and dataLayer detail is not available.")
+            continue
+        reqs = cap.get("requests", [])
+        fails = [r for r in reqs if r.get("error") or r.get("blocked_reason") or (r.get("status") or 0) >= 400]
+        T(["Item", "Detail"], [["Final URL", cap.get("final_url") or cap.get("url") or ""], ["HTTP status", str(cap.get("status", "n/a"))],
+                               ["Requests", str(len(reqs))], ["Failed or blocked", str(len(fails))], ["Console messages", str(len(cap.get("console", [])))],
+                               ["CSP violations", str(len(cap.get("csp", [])))], ["Cookies", str(len(cap.get("cookies", [])))],
+                               ["dataLayer pushes", str(len(cap.get("datalayer", [])))], ["Scripts", str(len(cap.get("scripts", [])))]])
+        by = collections.Counter(r.get("host") or "?" for r in reqs)
+        if by:
+            H(3, f"E{n}.1 Requests by host")
+            T(["Host", "Requests"], [[h, str(c)] for h, c in by.most_common(40)])
+        if fails:
+            H(3, f"E{n}.2 Failed or blocked requests")
+            T(["Status", "Cause", "URL"], [[str(r.get("status") or ""), _cut(r.get("blocked_reason") or r.get("error") or "", 60), _cut(r.get("url", ""), 110)] for r in fails[:80]])
+            if len(fails) > 80:
+                P(f"{len(fails) - 80} more failed requests are in the capture JSON.")
+        hits = (an.get("hits") or {})
+        if any(hits.get(k) for k in hits):
+            H(3, f"E{n}.3 Tracking hits seen")
+            T(["Type", "Hits", "IDs"], [[k, str(len(v)), ", ".join(sorted({str(e.get("tid") or e.get("id") or "") for e in v if (e.get("tid") or e.get("id"))})[:8])]
+                                         for k, v in hits.items() if v])
+        dl = cap.get("datalayer", [])
+        if dl:
+            names = collections.Counter(str(e["v"].get("event")) for e in dl if isinstance(e.get("v"), dict) and e["v"].get("event"))
+            H(3, f"E{n}.4 dataLayer events")
+            T(["Event", "Times"], [[k, str(c)] for k, c in names.most_common(50)] or [["(no named events)", str(len(dl))]])
+        cons = [c for c in cap.get("console", []) if c.get("type") in ("error", "warning")]
+        if cons:
+            H(3, f"E{n}.5 Console errors and warnings")
+            T(["Type", "Message"], [[c.get("type", ""), _cut(c.get("text", ""), 200)] for c in cons[:50]])
+        ck = cap.get("cookies", [])
+        if ck:
+            H(3, f"E{n}.6 Cookies set")
+            T(["Name", "Domain", "Secure", "HttpOnly"], [[_cut(c.get("name", ""), 40), c.get("domain", ""), str(c.get("secure", "")), str(c.get("httpOnly", ""))] for c in ck[:60]])
+        hd = cap.get("doc_headers") or {}
+        if hd:
+            H(3, f"E{n}.7 Response headers of the page")
+            T(["Header", "Value"], [[k, _cut(v, 180)] for k, v in sorted(hd.items())[:40]])
+
+    # F. all checks
+    H(2, "Appendix F: Complete check register (every result, passed or not)")
+    st_ord = {"FAIL": 0, "ERROR": 1, "WARN": 2, "INFO": 3, "PASS": 4}
+    rows = sorted(findings, key=lambda r: (st_ord.get(r.get("status"), 5), r.get("scope", ""), r.get("check", "")))
+    cnt = collections.Counter(r.get("status") for r in rows)
+    P("Totals: " + ", ".join(f"{k} {cnt[k]}" for k in ("FAIL", "ERROR", "WARN", "INFO", "PASS") if cnt[k]) + f". {len(rows)} checks in all.")
+    T(["Status", "Where", "Check", "Detail"], [[r.get("status", ""), _cut(r.get("entity") or r.get("scope") or "", 36), _cut(r.get("check", ""), 50), _cut(r.get("detail", ""), 220)]
+                                               for r in rows[:2500]])
+    if len(rows) > 2500:
+        P(f"{len(rows) - 2500} further results are in the findings CSV.")
+
+    # G. structured outline
+    roots = [(p.get("url") or "page", p.get("root")) for p in pages if p.get("root")]
+    if extra.get("containers_root"):
+        roots.append(("Tag Manager containers", extra["containers_root"]))
+    if extra.get("evidence_root"):
+        roots.append(("Tag Manager exports you added", extra["evidence_root"]))
+    H(2, "Appendix G: Structured outline, page to container to tag to request")
+    if not roots:
+        P("No structured outline was built.")
+    for n, (name, root) in enumerate(roots, 1):
+        H(3, f"G{n}. {_cut(name, 90)}")
+        flat = []
+        _walk(root, flat, 0, [0])
+        T(["Level", "Status", "Item", "Summary"], [["  " * min(d, 6) + str(d), s, _cut(t, 60), _cut(sm, 170)] for d, s, t, sm, _f, _tb in flat])
+        for d, s, t, sm, facts, tb in flat:
+            if tb and tb.get("rows") and d <= 3 and len(tb["rows"]) <= 60:
+                P(f"**{_cut(t, 80)}**")
+                T([str(c) for c in tb["cols"]], [[_cut(c, 90) for c in r] for r in tb["rows"]])
+        if len(flat) >= 1200:
+            P("The outline was cut at 1200 items; the outline CSV holds the rest.")
+
+    # H. GA4 and account
+    if extra.get("ga4") or extra.get("account"):
+        H(2, "Appendix H: GA4 properties and account audit")
+        g = extra.get("ga4") or {}
+        if g.get("missing"):
+            P("Not found in the connected account: " + ", ".join(g["missing"]) + ".")
+        if extra.get("account"):
+            P("Account audit by account:")
+            by = collections.defaultdict(collections.Counter)
+            for r in extra["account"]:
+                by[r.get("account") or r.get("scope") or "?"][r.get("status")] += 1
+            T(["Account", "Fail", "Warn", "Pass", "Info"], [[a, str(c["FAIL"]), str(c["WARN"] + c["ERROR"]), str(c["PASS"]), str(c["INFO"])] for a, c in by.items()])
+
+    # I. evidence
+    ev = extra.get("evidence") or {}
+    if ev:
+        H(2, "Appendix I: Evidence you added, in full")
+        for e in ev.get("events") or []:
+            H(3, f"GA4 events file: {e.get('name', '')}")
+            P(f"{e.get('distinct', 0)} distinct events, {e.get('total', 0):,} rows.")
+            T(["Hostname", "Event rows", "Distinct events"], [[str(x) for x in r] for r in e.get("hosts", [])[:60]])
+            T(["Stream", "Event rows", "Distinct events"], [[str(x) for x in r] for r in e.get("streams", [])[:30]])
+            T(["Event", "Rows"], [[str(x) for x in r] for r in e.get("events", [])[:100]])
+        a = (ev.get("apk") or {}).get("facts")
+        if a:
+            H(3, f"Android app: {a.get('package') or a.get('name', '')}")
+            L([f"SDKs: {', '.join(a.get('sdks') or []) or 'none'}", f"Consent libraries: {', '.join(a.get('consent') or []) or 'none'}",
+               "Permissions: " + (", ".join(p.rsplit('.', 1)[-1] for p in a.get("permissions") or []) or "none")])
+        for k, c in containers.items():
+            if str(c.get("source", "")).startswith("exported file"):
+                H(3, f"Container export: {c.get('id', k)} ({c.get('name') or 'unnamed'})")
+                T(["Part", "Count"], [[x, str(v)] for x, v in (c.get("counts") or {}).items()])
 
 
 # ---------------------------------------------------------------- shared helpers

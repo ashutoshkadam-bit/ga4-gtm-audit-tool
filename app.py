@@ -19,6 +19,7 @@ if auth.is_web() and not S.get("creds") and ("code" in st.query_params or "error
             S["creds"], S["auth_source"] = creds, source
             S["email"] = auth.user_email(creds)
             S["scopes"] = auth.token_scopes(creds)
+            ui.remember(creds)
         except auth.AuthError as e:
             S["auth_notice"] = str(e)
     else:
@@ -38,6 +39,7 @@ pages = [
 ]
 page = st.navigation(pages, position="top")
 ui.header()
+ui.cookie_sync()
 if S.get("auth_notice"):
     ui.notice("Sign-in did not complete", S.pop("auth_notice"), "warn")
 page.run()

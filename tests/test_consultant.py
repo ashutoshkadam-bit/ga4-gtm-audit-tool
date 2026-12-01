@@ -56,3 +56,16 @@ def test_pptx_deck_has_brand_logo_and_structure():
 def test_container_view_tolerates_missing_keys():
     from gga import workflow
     assert workflow.container_children(dict(source="exported file x", tags=[]))
+
+
+def test_complete_report_has_part_two_and_exports():
+    from gga import deck, workflow
+    F = [dict(scope="page", account="", entity="x.com", entity_id="", check="Consent Mode", status="PASS", detail="ok", severity="")]
+    root = workflow.node("Page", "PASS", "root", children=[workflow.node("Tag", "WARN", "child", table=workflow.table(["a"], [["1"]]))])
+    cap = dict(requests=[dict(url="https://a.com/x", host="a.com", status=500)], console=[dict(type="error", text="boom")], cookies=[dict(name="c", domain="x.com")],
+               datalayer=[dict(v=dict(event="view"), t=1)], doc_headers={"server": "nginx"}, status=200, final_url="https://x.com")
+    doc = consultant.build(F, dict(url="https://x.com"), cap, None, {}, dict(complete=True, pages=[dict(url="https://x.com", cap=cap, an=None, root=root)]))
+    md = consultant.to_markdown(doc)
+    for h in ("Part II", "Appendix E", "Appendix F", "Appendix G", "Consent Mode", "boom", "a.com"):
+        assert h in md
+    assert consultant.to_pdf(doc)[:4] == b"%PDF" and consultant.to_html(doc) and deck.to_pptx(doc)

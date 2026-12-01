@@ -342,14 +342,6 @@ def show_page(p, key):
     components.html(workflow.to_html(root, dict(when=R["when"])).decode("utf-8"), height=900, scrolling=True)
     ui.section("downloads", "04", "Downloads", "Take the report with you.")
     downloads(f"audit-{(an or {}).get('page_host', 'containers')}", root, F, cap, key)
-    doc = consultant.build(F, dict(url=p["url"], when=R["when"]), cap, an, p["containers"])
-    st.markdown("**Full consultant report**: executive summary, issue register, evidence, fixes, roadmap and acceptance tests.")
-    stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M")
-    c1, c2, c3, c4 = st.columns(4)
-    c1.download_button("Download PDF", consultant.to_pdf(doc), f"full-report-{doc['host']}-{stamp}.pdf", "application/pdf", key=f"dl_full_p_{key}", type="primary")
-    c2.download_button("Download HTML", consultant.to_html(doc), f"full-report-{doc['host']}-{stamp}.html", "text/html", key=f"dl_full_h_{key}")
-    c3.download_button("Download Markdown", consultant.to_markdown(doc).encode("utf-8"), f"full-report-{doc['host']}-{stamp}.md", "text/markdown", key=f"dl_full_m_{key}")
-    c4.download_button("Download PPTX", deck.to_pptx(doc), f"full-report-{doc['host']}-{stamp}.pptx", PPTX, key=f"dl_full_x_{key}")
 
 
 def evidence_findings(ev):
@@ -363,8 +355,8 @@ def evidence_findings(ev):
     return out
 
 
-def full_report(F, key, cap=None, an=None, conts=None, ev=None, url=""):
-    extra = {}
+def full_report(F, key, cap=None, an=None, conts=None, ev=None, url="", more=None):
+    extra = dict(complete=True, evidence=ev or {})
     if ev:
         if ev.get("sitemap"):
             extra["sitemap"] = ev["sitemap"]
@@ -372,13 +364,14 @@ def full_report(F, key, cap=None, an=None, conts=None, ev=None, url=""):
             extra["events"] = ev["events"][0]
         if ev.get("apk"):
             extra["apk"] = ev["apk"]["facts"]
+    extra.update(more or {})
     doc = consultant.build(F, dict(url=url, when=R["when"]), cap, an, conts or {}, extra)
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M")
     c1, c2, c3, c4 = st.columns(4)
-    c1.download_button("Download PDF", consultant.to_pdf(doc), f"full-report-{doc['host']}-{stamp}.pdf", "application/pdf", key=f"fr_p_{key}", type="primary")
-    c2.download_button("Download HTML", consultant.to_html(doc), f"full-report-{doc['host']}-{stamp}.html", "text/html", key=f"fr_h_{key}")
-    c3.download_button("Download Markdown", consultant.to_markdown(doc).encode("utf-8"), f"full-report-{doc['host']}-{stamp}.md", "text/markdown", key=f"fr_m_{key}")
-    c4.download_button("Download PPTX", deck.to_pptx(doc), f"full-report-{doc['host']}-{stamp}.pptx", PPTX, key=f"fr_x_{key}")
+    c1.download_button("Download PDF", consultant.to_pdf(doc), f"complete-report-{doc['host']}-{stamp}.pdf", "application/pdf", key=f"fr_p_{key}", type="primary")
+    c2.download_button("Download HTML", consultant.to_html(doc), f"complete-report-{doc['host']}-{stamp}.html", "text/html", key=f"fr_h_{key}")
+    c3.download_button("Download Markdown", consultant.to_markdown(doc).encode("utf-8"), f"complete-report-{doc['host']}-{stamp}.md", "text/markdown", key=f"fr_m_{key}")
+    c4.download_button("Download PowerPoint", deck.to_pptx(doc), f"complete-report-{doc['host']}-{stamp}.pptx", PPTX, key=f"fr_x_{key}")
 
 
 EV = R.get("evidence")
@@ -406,17 +399,6 @@ if EV:
         a = EV["apk"]["facts"]
         st.markdown(f"**Android app** `{a['package'] or a['name']}`: {a['size_mb']} MB, {len(a['sdks'])} SDK(s), {len(a['permissions'])} permission(s).")
         ui.summary_block(EV["apk"]["findings"], "Android app", "ask_ev_apk")
-if EV or len(R["pages"]) > 1:
-    ui.section("fullreport", "00", "Full report for everything above", "One consultant report covering every page, export, events file and app you added.")
-    allF, allC = [], {}
-    for p in R["pages"]:
-        allF += p["findings"]
-        allC.update(p["containers"])
-    allF += evidence_findings(EV)
-    allC.update((EV or {}).get("gtm", {}) and EV["gtm"]["containers"] or {})
-    first = R["pages"][0] if R["pages"] else None
-    full_report(allF, "all", first["cap"] if first else None, first["an"] if first else None, allC, EV, first["url"] if first else "")
-
 if R["pages"]:
     pages = R["pages"]
     tabs = st.tabs([(p["an"]["page_host"] if p["an"] else p["url"]) for p in pages]) if len(pages) > 1 else [st.container()]
@@ -458,3 +440,31 @@ if R["account"]:
     d2.download_button("HTML report", report.to_html(F, dict(title="Audit anything", user=S.get("email", ""), scope_text=", ".join(plan["accounts"]) or "all accounts", days=30)),
                        f"audit-{stamp}.html", "text/html")
     d3.download_button("Findings (.csv)", report.to_csv(F, report.COLS), f"audit-{stamp}.csv", "text/csv")
+
+# ------------------------------------------------------------------------------------------------ the one final download
+ui.section("complete", "99", "Download the complete report", "One file from start to end: summary, every finding, every page, export, events file and app, "
+           "the full outline, all checks including passed ones, and the fix plan.")
+allF, allC, pg = [], {}, []
+for p in R["pages"]:
+    allF += p["findings"]
+    allC.update(p["containers"])
+    pg.append(dict(url=p["url"], cap=p["cap"], an=p["an"], root=p["root"], limited=p["limited"]))
+allF += evidence_findings(EV)
+if EV and EV.get("gtm"):
+    allC.update(EV["gtm"]["containers"])
+more = dict(pages=pg)
+if R["containers"]:
+    more["containers_root"] = R["containers"]["root"]
+if EV and EV.get("gtm"):
+    more["evidence_root"] = workflow.build_containers(EV["gtm"]["containers"], "Tag Manager exports", EV["gtm"]["findings"])
+if R["ga4"]:
+    allF += R["ga4"]["findings"]
+    more["ga4"] = R["ga4"]
+if R["account"]:
+    allF += R["account"]["findings"]
+    more["account"] = R["account"]["findings"]
+first = R["pages"][0] if R["pages"] else None
+if allF or pg:
+    full_report(allF, "all", first["cap"] if first else None, first["an"] if first else None, allC, EV, first["url"] if first else "", more)
+else:
+    st.caption("Nothing to put in a report yet.")

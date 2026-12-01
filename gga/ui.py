@@ -33,11 +33,53 @@ def inject_css():
 def get_creds():
     """Credentials for the current visitor, or None."""
     if auth.is_web():
+        if not S.get("creds") and not S.get("_no_restore"):
+            _restore_from_cookie()
         return S.get("creds")
     if S.get("creds"):  # pasted token or own client used in local mode this session
         return S["creds"]
     c = auth.load_credentials()
     return c
+
+
+COOKIE = "gga_s"
+
+
+def _restore_from_cookie():
+    """A reload starts a new session, so the sign-in is rebuilt from the encrypted cookie the browser kept."""
+    try:
+        token = st.context.cookies.get(COOKIE, "")
+    except Exception:  # noqa: BLE001
+        token = ""
+    S["_no_restore"] = True  # try once per session
+    got = auth.restore_session(token) if token else None
+    if got:
+        S["creds"], S["email"], S["scopes"] = got
+        S["auth_source"] = "restored sign-in"
+    elif token:
+        S["_cookie_op"] = "clear"  # stale or invalid: drop it
+
+
+def remember(creds):
+    """Keeps this sign-in across browser reloads (hosted mode only)."""
+    if auth.is_web():
+        tok = auth.pack_session(creds)
+        if tok:
+            S["_cookie_op"] = "set:" + tok
+            S.pop("_no_restore", None)
+
+
+def cookie_sync():
+    """Writes or clears the sign-in cookie once, when a sign-in or sign-out asked for it."""
+    op = S.pop("_cookie_op", None)
+    if not op:
+        return
+    import streamlit.components.v1 as components
+    if op.startswith("set:"):
+        js = (f"document.cookie='{COOKIE}={op[4:]}; Max-Age={auth.SESSION_DAYS * 86400}; Path=/; Secure; SameSite=Lax';")
+    else:
+        js = f"document.cookie='{COOKIE}=; Max-Age=0; Path=/; Secure; SameSite=Lax';"
+    components.html(f"<script>try{{const d=window.parent.document;{js.replace('document.cookie', 'd.cookie')}}}catch(e){{}}</script>", height=0)
 
 
 def email():
@@ -54,6 +96,9 @@ def sign_out():
         auth.sign_out()
     for k in list(S.keys()):
         del S[k]
+    if auth.is_web():
+        S["_cookie_op"] = "clear"
+        S["_no_restore"] = True
 
 
 def require_login(what="this page"):

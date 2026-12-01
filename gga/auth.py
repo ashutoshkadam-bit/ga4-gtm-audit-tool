@@ -261,6 +261,37 @@ def creds_from_token(access_token="", refresh_token="", client_id="", client_sec
     return creds, email, scopes
 
 
+SESSION_DAYS = 30
+
+
+def pack_session(creds):
+    """An encrypted keep-me-signed-in token for the browser cookie, or '' when the credentials cannot be renewed later."""
+    rt = getattr(creds, "refresh_token", None)
+    if not (rt and getattr(creds, "client_id", None) and getattr(creds, "client_secret", None)):
+        return ""
+    body = {"r": rt, "i": creds.client_id, "s": creds.client_secret}
+    return _fernet().encrypt(json.dumps(body).encode()).decode()
+
+
+def restore_session(token):
+    """Rebuilds credentials from a cookie made by pack_session. Returns (creds, email, scopes) or None when it is missing,
+    expired, tampered with, or Google no longer accepts it."""
+    if not token:
+        return None
+    try:
+        body = json.loads(_fernet().decrypt(token.encode(), ttl=SESSION_DAYS * 86400).decode())
+        creds = Credentials(token=None, refresh_token=body["r"], client_id=body["i"], client_secret=body["s"],
+                            token_uri=TOKEN_URI, scopes=SCOPES)
+        creds.refresh(Request())
+        email = user_email(creds)
+        if not email:
+            return None
+        _domain_ok(email)
+        return creds, email, token_scopes(creds)
+    except Exception:  # noqa: BLE001  any problem just means "sign in again"
+        return None
+
+
 def token_scopes(creds):
     try:
         r = requests.get("https://oauth2.googleapis.com/tokeninfo", params={"access_token": creds.token}, timeout=15)

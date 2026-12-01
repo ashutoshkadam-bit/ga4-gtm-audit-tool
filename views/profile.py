@@ -19,6 +19,7 @@ def connect(creds, source, mail="", scopes=None):
     S["auth_source"] = source
     S["email"] = mail or auth.user_email(creds)
     S["scopes"] = scopes if scopes is not None else auth.token_scopes(creds)
+    ui.remember(creds)
 
 
 creds = ui.get_creds()

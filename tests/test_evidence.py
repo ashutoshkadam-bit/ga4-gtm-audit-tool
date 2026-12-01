@@ -145,3 +145,14 @@ def test_manifest_walker_reads_package_and_flags():
     d = axml(["com.acme.bank", "android.permission.INTERNET"])
     m = evidence.parse_manifest(d)
     assert m["strings"][0] == "com.acme.bank"
+
+
+def test_signin_cookie_roundtrip(monkeypatch):
+    from google.oauth2.credentials import Credentials
+
+    from gga import auth
+    c = Credentials(token="a", refresh_token="r" * 20, client_id="id.apps.googleusercontent.com", client_secret="s" * 12)
+    tok = auth.pack_session(c)
+    assert tok and "r" * 20 not in tok
+    assert auth.pack_session(Credentials(token="a")) == ""
+    assert auth.restore_session("garbage") is None and auth.restore_session("") is None
