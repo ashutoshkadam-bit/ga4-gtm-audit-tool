@@ -7,7 +7,7 @@ import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
 
-from gga import auth, consultant, core, deck, evidence, gtmjs, log, pageanalysis, pagecapture, query, report, schedule, site, ui, workflow
+from gga import auth, consultant, core, deck, fulldata, evidence, gtmjs, log, pageanalysis, pagecapture, query, report, schedule, site, ui, workflow
 
 S = st.session_state
 PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
@@ -367,7 +367,11 @@ def full_report(F, key, cap=None, an=None, conts=None, ev=None, url="", more=Non
     extra.update(more or {})
     doc = consultant.build(F, dict(url=url, when=R["when"]), cap, an, conts or {}, extra)
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M")
-    c1, c2, c3, c4 = st.columns(4)
+    c1, c2, c3, c4, c5 = st.columns(5)
+    roots = [(p.get("url", ""), p["root"]) for p in (more or {}).get("pages", []) if p.get("root")]
+    roots += [(n, (more or {})[k]) for n, k in (("Tag Manager containers", "containers_root"), ("Tag Manager exports", "evidence_root")) if (more or {}).get(k)]
+    c5.download_button("Download Excel (all data)", fulldata.to_xlsx(F, (more or {}).get("pages"), ev, roots), f"complete-data-{doc['host']}-{stamp}.xlsx",
+                       "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", key=f"fr_e_{key}")
     c1.download_button("Download PDF", consultant.to_pdf(doc), f"complete-report-{doc['host']}-{stamp}.pdf", "application/pdf", key=f"fr_p_{key}", type="primary")
     c2.download_button("Download HTML", consultant.to_html(doc), f"complete-report-{doc['host']}-{stamp}.html", "text/html", key=f"fr_h_{key}")
     c3.download_button("Download Markdown", consultant.to_markdown(doc).encode("utf-8"), f"complete-report-{doc['host']}-{stamp}.md", "text/markdown", key=f"fr_m_{key}")

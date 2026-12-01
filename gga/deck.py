@@ -395,6 +395,35 @@ class Deck:
             rows = [[r[0], _cut(r[1], 30), _cut(r[2], 130), r[3], _cut(r[4], 22), r[5]] for r in t[1][k:k + per]]
             self.table(s, 0.6, 1.3, W - 1.2, ["ID", "Fix", "Done when", "Window", "Owner", "Effort"], rows, [0.7, 2.2, 5.6, 1, 2, 0.8], size=10.5, row_h=0.75)
 
+    def part_two(self, max_slides=45, per=11, max_pages=3):
+        """Part II (the complete technical record) as table slides, so the deck covers the same ground as the report."""
+        blocks = self.doc["blocks"]
+        start = next((i for i, b in enumerate(blocks) if b[0] == "h" and b[1] == 2 and b[2].startswith("Part II")), None)
+        if start is None:
+            return
+        sec = sub = ""
+        made = 0
+        for b in blocks[start:]:
+            if b[0] == "h":
+                if b[1] == 2:
+                    sec, sub = b[2], ""
+                else:
+                    sub = b[2]
+            elif b[0] == "p" and b[1].startswith("**") and b[1].endswith("**"):
+                sub = f"{sub.split(' | ')[0]} | {b[1].strip('*')}" if sub else b[1].strip("*")
+            elif b[0] == "table" and b[2] and made < max_slides:
+                head, rows = [_cut(h, 24) for h in b[1]], b[2]
+                w = [min(max([len(str(r[i])) for r in rows[:per * max_pages]] + [len(head[i])]), 70) + 4 for i in range(len(head))]
+                title = _cut(sub or sec, 60)
+                for k in range(0, min(len(rows), per * max_pages), per):
+                    if made >= max_slides:
+                        break
+                    sl = self.slide(title if k == 0 else f"{title} (continued)", sec.split(":")[0])
+                    self.table(sl, 0.6, 1.3, W - 1.2, head, [[_cut(c, 90) for c in r] for r in rows[k:k + per]], w, size=10, row_h=0.45)
+                    made += 1
+                if len(rows) > per * max_pages and made <= max_slides:
+                    _text(self.prs.slides[-1], 0.6, 6.75, 12, 0.3, f"{len(rows) - per * max_pages} more rows are in the PDF, HTML, Markdown and Excel downloads.", 10, False, MUTE)
+
     def closing(self):
         s = self.prs.slides.add_slide(self.blank)
         self.n += 1
@@ -424,6 +453,7 @@ def to_pptx(doc):
     d.context_slides()
     d.app_slide()
     d.appendix()
+    d.part_two()
     d.closing()
     out = io.BytesIO()
     d.prs.save(out)

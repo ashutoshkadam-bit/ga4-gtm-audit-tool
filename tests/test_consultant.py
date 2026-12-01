@@ -69,3 +69,17 @@ def test_complete_report_has_part_two_and_exports():
     for h in ("Part II", "Appendix E", "Appendix F", "Appendix G", "Consent Mode", "boom", "a.com"):
         assert h in md
     assert consultant.to_pdf(doc)[:4] == b"%PDF" and consultant.to_html(doc) and deck.to_pptx(doc)
+
+
+def test_full_data_workbook_and_part_two_slides():
+    import io
+
+    from openpyxl import load_workbook
+
+    from gga import fulldata, workflow
+    cap = dict(requests=[dict(url="https://a.com/x", host="a.com", status=200)], console=[dict(type="error", text="boom")], cookies=[], datalayer=[dict(v={"event": "v"}, t=1)])
+    root = workflow.node("Page", "PASS", "s", children=[workflow.node("Child", "WARN", "c")])
+    data = fulldata.to_xlsx([dict(scope="page", check="C", status="PASS", detail="d")], [dict(url="u", cap=cap)], {}, [("u", root)])
+    names = load_workbook(io.BytesIO(data)).sheetnames
+    assert "All checks" in names and "Requests" in names and "Outline 1" in names and "dataLayer" in names
+    assert fulldata.to_xlsx([], None, None, None)

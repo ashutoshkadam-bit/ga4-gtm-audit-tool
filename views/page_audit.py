@@ -6,7 +6,7 @@ import json
 import pandas as pd
 import streamlit as st
 
-from gga import auth, consultant, deck, knowledge, log, pageanalysis, pagecapture, report, site, techdb, ui, workflow
+from gga import auth, consultant, deck, fulldata, knowledge, log, pageanalysis, pagecapture, report, site, techdb, ui, workflow
 
 S = st.session_state
 WEB = auth.is_web()
@@ -246,7 +246,7 @@ with t_net:
                          Loaded_by=pageanalysis.loader_of(r, an["page_reg"], cap.get("final_url", "")), Phase=r.get("phase", ""),
                          Cached="yes" if r.get("from_cache") else "", IP=r.get("ip", ""), Error=r.get("error", ""), URL=r["url"][:220]))
     ndf = pd.DataFrame(rows)
-    f1, f2, f3, f4 = st.columns(4)
+    f1, f2, f3, f4, f5 = st.columns(5)
     ftype = f1.multiselect("Type", sorted(ndf["Type"].unique()) if len(ndf) else [])
     fparty = f2.multiselect("Party", ["first", "third"])
     fstat = f3.multiselect("Status", sorted({str(s) for s in ndf["Status"].unique()}) if len(ndf) else [])
@@ -353,5 +353,7 @@ with t_dl:
     f1.download_button("Download PDF", consultant.to_pdf(doc), f"complete-report-{host}-{stamp}.pdf", "application/pdf", type="primary", key="pa_full_p")
     f2.download_button("Download HTML", consultant.to_html(doc), f"complete-report-{host}-{stamp}.html", "text/html", key="pa_full_h")
     f3.download_button("Download Markdown", consultant.to_markdown(doc).encode("utf-8"), f"complete-report-{host}-{stamp}.md", "text/markdown", key="pa_full_m")
+    f5.download_button("Download Excel (all data)", fulldata.to_xlsx(F, [dict(url=cap.get("final_url", ""), cap=cap, an=an)], None, []),
+                       f"complete-data-{host}-{stamp}.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", key="pa_full_e")
     f4.download_button("Download PPTX", deck.to_pptx(doc), f"complete-report-{host}-{stamp}.pptx",
                        "application/vnd.openxmlformats-officedocument.presentationml.presentation", key="pa_full_x")
