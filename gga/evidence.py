@@ -10,14 +10,17 @@ import io
 import re
 import struct
 import zipfile
+import zlib
 from urllib.parse import urljoin, urlparse
 
 from . import gtmexport, site
 
 LOC = re.compile(r"<loc>\s*(.*?)\s*</loc>", re.I | re.S)
 SNAKE = re.compile(r"^[a-z][a-z0-9]*(_[a-z0-9]+)*$")
-MAX_URLS = 5000
+MAX_URLS = 100000
 ALL_CAP = 30
+MAX_PAGES = 500
+GZ_LIMIT = 300_000_000
 
 
 def _f(scope, account, entity, check, status, detail):
@@ -33,7 +36,40 @@ def parse_sitemap(text):
     return locs, []
 
 
-def load_sitemap(address, fetch=None, max_children=8):
+def decode_sitemap(data):
+    """Bytes of a sitemap (plain or gzip) to text. Gzip is unpacked with a size ceiling so a zip bomb cannot fill memory."""
+    if isinstance(data, str):
+        return data
+    if data[:2] == b"\x1f\x8b":
+        d = zlib.decompressobj(16 + zlib.MAX_WBITS)
+        data = d.decompress(data, GZ_LIMIT)
+    return data.decode("utf-8-sig", errors="replace")
+
+
+def _fetch_text(url):
+    code, final, body, err = site.safe_fetch_bytes(url)
+    if err:
+        return code, final, "", err
+    try:
+        return code, final, decode_sitemap(body), ""
+    except (zlib.error, OSError):
+        return code, final, "", "the compressed file could not be unpacked"
+
+
+def load_sitemap(address="", fetch=None, max_children=200, seed=None):
+    """Finds and reads a site's sitemap from a site address, a sitemap address, robots.txt, or an uploaded file (seed, plain or .gz).
+    Returns dict(urls, source, notes). Uses the same public-address guard as the page audit."""
+    if seed is not None:
+        text = decode_sitemap(seed)
+        first = fetch or _fetch_text
+        addr = address or (LOC.findall(text) or [""])[0]
+        table = {"uploaded file": text}
+        fetch = lambda u: (200, u, table[u], "") if u in table else first(u)  # noqa: E731
+        return _load(addr, fetch, max_children, ["uploaded file"])
+    return _load(address, fetch or _fetch_text, max_children, [])
+
+
+def _load(address, fetch, max_children, first_queue):
     """Finds and reads a site's sitemap from a site address, a sitemap address or robots.txt.
     Returns dict(urls, source, notes). Uses the same public-address guard as the page audit."""
     fetch = fetch or site.safe_fetch
@@ -41,7 +77,7 @@ def load_sitemap(address, fetch=None, max_children=8):
     base = site.normalize(address)
     p = urlparse(base)
     root = f"{p.scheme}://{p.netloc}"
-    candidates = [base] if re.search(r"\.xml(\.gz)?$|sitemap", p.path, re.I) else []
+    candidates = list(first_queue) or ([base] if re.search(r"\.xml(\.gz)?$|sitemap", p.path, re.I) else [])
     if not candidates:
         code, _u, txt, err = fetch(root + "/robots.txt")
         if not err and code == 200:
@@ -55,9 +91,6 @@ def load_sitemap(address, fetch=None, max_children=8):
         if sm in seen:
             continue
         seen.add(sm)
-        if sm.lower().endswith(".gz"):
-            notes.append(f"{sm} is compressed (.gz) and was skipped. Upload it as plain XML or give another sitemap.")
-            continue
         code, _u, txt, err = fetch(sm)
         if err or code != 200 or "<loc" not in txt.lower():
             if sm in candidates[:1] or not urls:
@@ -70,7 +103,7 @@ def load_sitemap(address, fetch=None, max_children=8):
             if children_read < max_children:
                 queue.append(urljoin(sm, k))
                 children_read += 1
-            elif "more child sitemaps were not read" not in " ".join(notes):
+            elif not any("child sitemaps were read" in n for n in notes):
                 notes.append(f"Only the first {max_children} child sitemaps were read, so some pages are missing.")
     if len(urls) >= MAX_URLS:
         notes.append(f"Stopped at {MAX_URLS} addresses.")
@@ -112,11 +145,12 @@ def group_templates(urls):
 
 def pick_pages(urls, mode="templates", n=10):
     """Which addresses to audit. mode 'templates': the home page plus one page per template, biggest groups first (n at most).
-    mode 'all': the first ALL_CAP addresses. Returns (urls, note)."""
+    mode 'all': the first n addresses (up to MAX_PAGES). Returns (urls, note)."""
     if mode == "all":
-        chosen = urls[:ALL_CAP]
-        note = (f"All {len(urls)} pages were requested. A browser audit takes 10 to 20 seconds per page, so the first {ALL_CAP} were audited."
-                if len(urls) > ALL_CAP else "")
+        cap = max(1, min(int(n or ALL_CAP), MAX_PAGES))
+        chosen = urls[:cap]
+        note = (f"{len(urls)} pages are listed. You set a limit of {cap}, so the first {cap} were audited. Raise the limit to audit more. A browser audit takes about 10 to 20 seconds per page."
+                if len(urls) > cap else f"All {len(urls)} pages were audited.")
         return chosen, note
     groups = group_templates(urls)
     chosen = [g["url"] for g in groups[:max(1, n)]]
@@ -246,18 +280,46 @@ def analyze_events_csv(data, name="events.csv"):
     return dict(findings=F, hosts=summary, streams=streams, events=ev_total.most_common(25), total=int(total), distinct=len(ev_total), name=name)
 
 
-# ------------------------------------------------------------------------------------------------ Android APK
-SDKS = [(b"com/google/firebase/analytics", "Firebase Analytics (GA4)"), (b"com/google/android/gms/measurement", "Google Analytics measurement"),
-        (b"com/google/firebase/crashlytics", "Crashlytics"), (b"com/google/android/gms/ads", "Google Mobile Ads"), (b"com/facebook/appevents", "Meta App Events"),
-        (b"com/appsflyer", "AppsFlyer"), (b"com/adjust/sdk", "Adjust"), (b"io/branch", "Branch"), (b"com/clevertap", "CleverTap"), (b"com/moengage", "MoEngage"),
-        (b"com/webengage", "WebEngage"), (b"com/mixpanel", "Mixpanel"), (b"com/amplitude", "Amplitude"), (b"com/segment/analytics", "Segment"),
-        (b"com/google/android/datatransport", "Google Data Transport"), (b"com/google/android/gms/tagmanager", "Tag Manager for Android")]
-CONSENT = [(b"com/google/android/ump", "Google User Messaging Platform"), (b"com/onetrust", "OneTrust"), (b"com/usercentrics", "Usercentrics"), (b"com/cookiebot", "Cookiebot")]
+# ------------------------------------------------------------------------------------------------ Android app package
+# Each SDK is looked for with four kinds of signal, because shrinkers (R8, ProGuard) rename classes but cannot rename:
+# components named in the manifest, web addresses the SDK talks to, resource keys, and library files inside the package.
+# (label, class paths in dex, manifest or resource strings, web hosts in dex, file names)
+SDK_SIGNALS = [
+    ("Firebase Analytics (GA4)", [b"com/google/firebase/analytics"], ["FirebaseInitProvider", "AppMeasurementService", "AppMeasurementReceiver", "firebase_analytics_collection",
+                                                                     "google_analytics_adid_collection", "google_app_id"], [b"app-measurement.com"], ["firebase-analytics", "play-services-measurement"]),
+    ("Crashlytics", [b"com/google/firebase/crashlytics"], ["CrashlyticsRegistrar", "firebase_crashlytics_collection"], [b"crashlyticsreports-pa.googleapis.com", b"firebase-settings.crashlytics.com"], ["firebase-crashlytics"]),
+    ("Google Mobile Ads", [b"com/google/android/gms/ads"], ["com.google.android.gms.ads.APPLICATION_ID", "AdActivity", "MobileAdsInitProvider"], [b"googleads.g.doubleclick.net", b"pagead2.googlesyndication.com"], ["play-services-ads"]),
+    ("Tag Manager for Android", [b"com/google/android/gms/tagmanager"], ["TagManagerService", "TagManagerPreviewActivity"], [b"googletagmanager.com"], ["play-services-tagmanager"]),
+    ("Meta App Events", [b"com/facebook/appevents"], ["com.facebook.sdk.ApplicationId", "FacebookActivity", "FacebookContentProvider"], [b"graph.facebook.com"], ["facebook-core"]),
+    ("AppsFlyer", [b"com/appsflyer"], ["com.appsflyer", "appsflyer"], [b"appsflyer.com"], ["appsflyer"]),
+    ("Adjust", [b"com/adjust/sdk"], ["com.adjust.sdk", "adjust_config"], [b"adjust.com", b"adjust.io"], ["adjust"]),
+    ("Branch", [b"io/branch"], ["io.branch.referral", "io.branch.sdk.BranchKey"], [b"branch.io"], ["branch"]),
+    ("Singular", [b"com/singular"], ["com.singular.sdk"], [b"singular.net"], ["singular"]),
+    ("Kochava", [b"com/kochava"], ["com.kochava"], [b"kochava.com"], ["kochava"]),
+    ("CleverTap", [b"com/clevertap"], ["com.clevertap", "CLEVERTAP_ACCOUNT_ID"], [b"clevertap-prod.com", b"wzrkt.com"], ["clevertap"]),
+    ("MoEngage", [b"com/moengage"], ["com.moengage", "MOE_"], [b"moengage.com"], ["moengage"]),
+    ("WebEngage", [b"com/webengage"], ["com.webengage", "com.webengage.sdk"], [b"webengage.com"], ["webengage"]),
+    ("Braze", [b"com/braze", b"com/appboy"], ["com.braze", "com.appboy"], [b"braze.com", b"appboy.com"], ["braze", "appboy"]),
+    ("OneSignal", [b"com/onesignal"], ["com.onesignal"], [b"onesignal.com"], ["onesignal"]),
+    ("Mixpanel", [b"com/mixpanel"], ["com.mixpanel"], [b"api.mixpanel.com"], ["mixpanel"]),
+    ("Amplitude", [b"com/amplitude"], ["com.amplitude"], [b"api.amplitude.com", b"api2.amplitude.com"], ["amplitude"]),
+    ("Segment", [b"com/segment/analytics"], ["com.segment"], [b"api.segment.io", b"cdn-settings.segment.com"], ["segment"]),
+    ("Sentry", [b"io/sentry"], ["io.sentry"], [b"sentry.io"], ["sentry"]),
+]
+CONSENT_SIGNALS = [
+    ("Google User Messaging Platform", [b"com/google/android/ump"], ["com.google.android.ump"], [b"fundingchoicesmessages.google.com"], ["user-messaging-platform"]),
+    ("OneTrust", [b"com/onetrust"], ["com.onetrust"], [b"cdn.cookielaw.org", b"onetrust.com"], ["onetrust"]),
+    ("Usercentrics", [b"com/usercentrics"], ["com.usercentrics"], [b"usercentrics.eu"], ["usercentrics"]),
+    ("Cookiebot", [b"com/cookiebot"], ["com.cookiebot"], [b"cookiebot.com"], ["cookiebot"]),
+    ("Didomi", [b"io/didomi"], ["io.didomi"], [b"didomi.io"], ["didomi"]),
+    ("Sourcepoint", [b"com/sourcepoint"], ["com.sourcepoint"], [b"sourcepoint"], ["sourcepoint"]),
+]
 DANGEROUS = {"READ_SMS": "reads text messages", "RECEIVE_SMS": "receives text messages", "READ_CONTACTS": "reads contacts", "READ_CALL_LOG": "reads the call log",
              "ACCESS_FINE_LOCATION": "precise location", "ACCESS_BACKGROUND_LOCATION": "location in the background", "RECORD_AUDIO": "records audio",
              "READ_PHONE_STATE": "reads phone identity", "GET_ACCOUNTS": "lists device accounts", "READ_EXTERNAL_STORAGE": "reads shared storage",
              "SYSTEM_ALERT_WINDOW": "draws over other apps", "REQUEST_INSTALL_PACKAGES": "installs other apps"}
-MAX_ENTRY = 60 * 1024 * 1024
+MAX_ENTRY = 120 * 1024 * 1024
+DEX_NAME = re.compile(r"(?:^|/)classes\d*\.dex$")
 
 
 def _len8(d, p):
@@ -299,62 +361,128 @@ def _axml_strings(data):
         return []
 
 
+def _pb_strings(data):
+    """Readable strings from a protobuf manifest (the .aab format): names are stored as plain UTF-8."""
+    return sorted({m.decode("ascii") for m in re.findall(rb"[A-Za-z][A-Za-z0-9_.]{5,120}", data)})
+
+
+def _detect(table, dex, strings_blob, names_blob):
+    """[(label, [how it was seen])] for one signal table. Class names are the weakest signal because shrinkers rename them."""
+    out = []
+    for label, classes, manifest, hosts, files in table:
+        how = []
+        if any(c in dex for c in classes):
+            how.append("class names")
+        if any(m.encode() in strings_blob for m in manifest):
+            how.append("manifest or resources")
+        if any(h in dex for h in hosts):
+            how.append("server address")
+        if any(f in names_blob for f in files):
+            how.append("library file")
+        if how:
+            out.append((label, how))
+    return out
+
+
+def _obfuscation(dex):
+    """Share of class descriptors with one or two letter package parts, such as La/b/c;. High means a shrinker renamed the classes."""
+    desc = re.findall(rb"L[A-Za-z0-9_$/]{3,60};", dex[:30_000_000])[:60000]
+    if len(desc) < 200:
+        return 0.0
+    short = sum(1 for d in desc if re.match(rb"L(?:[a-z]{1,2}/){2,}", d))
+    return short / len(desc)
+
+
 def analyze_apk(data, name="app.apk"):
-    """Static review of an Android app package for measurement and privacy: SDKs, permissions, Google app ID, consent library.
-    Nothing is run. Returns dict(findings, facts)."""
+    """Static review of an Android app package (.apk, .xapk, .apks or .aab) for measurement and privacy: SDKs, permissions, Google app ID,
+    consent library. Reads the zip only, nothing is run. Detection uses several signals so renamed (obfuscated) classes do not hide SDKs."""
     try:
         z = zipfile.ZipFile(io.BytesIO(data))
     except zipfile.BadZipFile as e:
         raise ValueError("the file is not an APK (not a valid zip archive)") from e
-    names = z.namelist()
-    if "AndroidManifest.xml" not in names:
-        raise ValueError("no AndroidManifest.xml inside: this is not an APK. For an .aab or .xapk, extract the base APK first.")
-
-    def read(n):
-        info = z.getinfo(n)
-        return z.read(n) if info.file_size <= MAX_ENTRY else b""
-
-    strings = _axml_strings(read("AndroidManifest.xml"))
-    pkg = next((s for s in strings if re.fullmatch(r"[a-z][a-z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_]*){2,}", s) and not s.startswith(("android.", "com.android.", "com.google.android.gms."))), "")
+    archives = [z]
+    inner = [n for n in z.namelist() if n.lower().endswith(".apk")]
+    kind = "apk"
+    if "AndroidManifest.xml" not in z.namelist():
+        if inner:  # .xapk or .apks bundle: read every split, the manifest comes from the base
+            kind = "bundle"
+            archives = []
+            for n in inner:
+                try:
+                    archives.append(zipfile.ZipFile(io.BytesIO(z.read(n))))
+                except (zipfile.BadZipFile, RuntimeError):
+                    continue
+            if not archives:
+                raise ValueError("no readable APK inside this bundle")
+        elif "base/manifest/AndroidManifest.xml" in z.namelist():
+            kind = "aab"
+        else:
+            raise ValueError("no AndroidManifest.xml inside: this is not an Android app package")
+    names, dex_parts, arsc_parts, strings = [], [], [], []
+    for a in archives:
+        for n in a.namelist():
+            names.append(n)
+            info = a.getinfo(n)
+            if info.file_size > MAX_ENTRY:
+                continue
+            if DEX_NAME.search(n):
+                dex_parts.append(a.read(n))
+            elif n == "resources.arsc":
+                arsc_parts.append(a.read(n))
+            elif n == "AndroidManifest.xml":
+                strings += _axml_strings(a.read(n))
+            elif n == "base/manifest/AndroidManifest.xml":
+                strings += _pb_strings(a.read(n))
+    dex, arsc = b"".join(dex_parts), b"".join(arsc_parts)
+    blob = ("\n".join(strings)).encode("utf-8", errors="replace") + b"\n" + arsc + arsc.replace(b"\x00", b"")
+    names_blob = "\n".join(names).lower()
+    pkg = next((s for s in strings if re.fullmatch(r"[a-z][a-z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_]*){2,}", s)
+                and not s.startswith(("android.", "com.android.", "com.google.android.gms.", "com.google.firebase."))), "")
     perms = sorted({s for s in strings if s.startswith(("android.permission.", "com.google.android.gms.permission."))})
-    dex_names = [n for n in names if re.fullmatch(r"classes\d*\.dex", n)]
-    n_dex = len(dex_names)
-    dex = b"".join(read(n) for n in dex_names)
-    found = [lab for pat, lab in SDKS if pat in dex]
-    consent = [lab for pat, lab in CONSENT if pat in dex]
-    arsc = read("resources.arsc") if "resources.arsc" in names else b""
-    app_id = re.search(rb"\d{9,14}:android:[0-9a-f]{12,}", arsc) or re.search(rb"\d\x00{1}(?:\d\x00){8,13}:\x00a\x00n\x00d\x00r\x00o\x00i\x00d\x00:\x00(?:[0-9a-f]\x00){12,}", arsc)
-    app_id = app_id.group(0).replace(b"\x00", b"").decode() if app_id else ""
+    sdk_hits = _detect(SDK_SIGNALS, dex, blob, names_blob)
+    con_hits = _detect(CONSENT_SIGNALS, dex, blob, names_blob)
+    found = [lab for lab, _h in sdk_hits]
+    consent = [lab for lab, _h in con_hits]
+    obf = _obfuscation(dex)
+    m = re.search(rb"\d{9,14}:android:[0-9a-f]{12,}", dex + arsc) or re.search(rb"(?:\d\x00){9,14}:\x00a\x00n\x00d\x00r\x00o\x00i\x00d\x00:\x00(?:[0-9a-f]\x00){12,}", arsc)
+    app_id = m.group(0).replace(b"\x00", b"").decode() if m else ""
     has_services = any(n.endswith("google-services.json") for n in names)
     ad_id = "com.google.android.gms.permission.AD_ID" in perms
     flags = [s for s in strings if s.startswith(("firebase_analytics_collection", "google_analytics_adid", "google_analytics_default_allow", "firebase_crashlytics_collection"))]
     cleartext_cfg = any("network_security_config" in n for n in names)
+    n_dex = len(dex_parts)
     F = []
     A = lambda check, status, detail: F.append(_f("APP", pkg or name, pkg or name, check, status, detail))  # noqa: E731
-    A("App package", "INFO", f"{pkg or 'package name not found'}; {len(names)} files, {len(data) / 1e6:.1f} MB, {n_dex} dex file(s)")
-    if "Firebase Analytics (GA4)" in found or "Google Analytics measurement" in found:
-        A("Firebase Analytics SDK", "PASS", "The Google Analytics for Firebase library is bundled.")
+    A("App package", "INFO", f"{pkg or 'package name not found'}; {kind}, {len(names)} files, {len(data) / 1e6:.1f} MB, {n_dex} dex file(s)"
+      + (f"; class names look shrunk or obfuscated ({obf:.0%} renamed), so SDKs were identified from manifest entries, server addresses and library files too" if obf > 0.3 else ""))
+    how = {lab: h for lab, h in sdk_hits}
+    fb = how.get("Firebase Analytics (GA4)")
+    if fb:
+        A("Firebase Analytics SDK", "PASS", "The Google Analytics for Firebase library is bundled (seen in: " + ", ".join(fb) + ").")
     else:
-        A("Firebase Analytics SDK", "WARN", "No Google Analytics for Firebase library was found. The app may send no GA4 data, or code may be obfuscated and hide the library names.")
+        A("Firebase Analytics SDK", "WARN", "No sign of Google Analytics for Firebase was found in class names, manifest, server addresses or library files, so the app most likely sends no GA4 data."
+          + (" The classes are renamed, which makes this less certain." if obf > 0.3 else ""))
     if app_id:
         A("Google app ID in app", "PASS", f"Firebase app ID {app_id[:12]}... is built in, so the app can be linked to a GA4 app stream.")
-    elif "Firebase Analytics (GA4)" in found:
-        A("Google app ID in app", "WARN", "The Firebase library is present but no google_app_id was found in the resources" + (" (google-services.json is in the package)." if has_services else "."))
-    others = [s for s in found if s not in ("Firebase Analytics (GA4)", "Google Analytics measurement", "Google Data Transport")]
-    A("Analytics SDKs bundled", "WARN" if len(others) >= 4 else "INFO", (", ".join(found) if found else "none found") + (f". {len(others)} third-party SDKs besides Firebase can multiply data collection." if len(others) >= 4 else ""))
+    elif fb:
+        A("Google app ID in app", "WARN", "The Firebase library is present but no google_app_id was found" + (" (google-services.json is in the package)." if has_services else "."))
+    others = [s for s in found if s not in ("Firebase Analytics (GA4)", "Crashlytics", "Tag Manager for Android")]
+    A("Analytics SDKs bundled", "WARN" if len(others) >= 4 else "INFO",
+      "; ".join(f"{lab} ({', '.join(h)})" for lab, h in sdk_hits) if sdk_hits else "none found"
+      + (f". {len(others)} third-party SDKs besides Firebase can multiply data collection." if len(others) >= 4 else ""))
     if ad_id:
         A("Advertising ID permission", "INFO", "The app declares the AD_ID permission. Make sure the Play Console data safety form says the app collects the advertising ID.")
-    elif any(s in found for s in ("Google Mobile Ads", "AppsFlyer", "Adjust", "Meta App Events")):
+    elif any(s in found for s in ("Google Mobile Ads", "AppsFlyer", "Adjust", "Meta App Events", "Singular", "Kochava", "Branch")):
         A("Advertising ID permission", "WARN", "Advertising or attribution SDKs are present but the AD_ID permission is not declared, so on Android 13 and above they receive zeros instead of the advertising ID.")
     risky = [f"{p.rsplit('.', 1)[-1]} ({DANGEROUS[p.rsplit('.', 1)[-1]]})" for p in perms if p.rsplit(".", 1)[-1] in DANGEROUS]
     A("Sensitive permissions", "WARN" if len(risky) >= 3 else "INFO" if risky else "PASS", ", ".join(risky) if risky else "No high-risk permissions were declared.")
     if found and not consent:
-        A("App consent library", "WARN", "Analytics SDKs are present but no consent library (Google UMP, OneTrust, Usercentrics, Cookiebot) was found. Check how consent is collected and passed to Firebase.")
+        A("App consent library", "WARN", "Analytics SDKs are present but no consent library (Google UMP, OneTrust, Usercentrics, Cookiebot, Didomi, Sourcepoint) was found. Check how consent is collected and passed to Firebase.")
     elif consent:
-        A("App consent library", "PASS", ", ".join(consent))
-    if any("firebase_analytics_collection_enabled" in s for s in flags):
-        A("App analytics collection flags", "INFO", "The manifest sets firebase_analytics_collection settings: " + ", ".join(sorted(set(flags))))
+        A("App consent library", "PASS", "; ".join(f"{lab} ({', '.join(h)})" for lab, h in con_hits))
+    if flags:
+        A("App analytics collection flags", "INFO", "The manifest sets collection flags: " + ", ".join(sorted(set(flags))))
     if not cleartext_cfg:
         A("Network security config", "INFO", "No network security config file was found. Check whether the app allows plain http traffic.")
-    facts = dict(package=pkg, size_mb=round(len(data) / 1e6, 1), permissions=perms, sdks=found, consent=consent, app_id=app_id, name=name)
+    facts = dict(package=pkg, size_mb=round(len(data) / 1e6, 1), permissions=perms, sdks=found, consent=consent, app_id=app_id, name=name, obfuscated=round(obf, 2))
     return dict(findings=F, facts=facts)

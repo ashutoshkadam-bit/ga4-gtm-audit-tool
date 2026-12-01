@@ -62,16 +62,21 @@ with st.expander("Add evidence (optional): sitemap, Tag Manager exports, GA4 eve
     e1, e2 = st.columns([3, 2])
     sitemap_in = e1.text_input("Sitemap or site address", key="ask_sitemap", placeholder="https://www.example.com/sitemap.xml (or just the site address)",
                                help="The tool reads robots.txt and the sitemap, groups the pages into templates and picks pages to audit.")
-    pages_mode = e2.radio("Which pages", ["Top and template pages (recommended)", f"All pages (first {evidence.ALL_CAP})"], key="ask_pages_mode",
-                          help="Template pages: the home page plus one page for each kind of page, biggest kinds first. All pages: a browser audit takes 10 to 20 seconds per page, so it stops at the cap.")
-    top_n = st.slider("How many template pages", 3, 25, 10, key="ask_top_n", disabled=pages_mode.startswith("All"))
+    pages_mode = e2.radio("Which pages", ["Top and template pages (recommended)", "All pages"], key="ask_pages_mode",
+                          help="Template pages: the home page plus one page for each kind of page, biggest kinds first. All pages: every page in the sitemap, up to the limit you set.")
+    sitemap_file = e1.file_uploader("Or upload a sitemap (.xml or .xml.gz)", type=["xml", "gz"], key="ask_sitemap_file",
+                                    help="Plain or compressed. If it is an index, the tool reads the sitemaps it lists.")
+    n1, n2 = st.columns(2)
+    top_n = n1.slider("How many template pages", 3, 60, 10, key="ask_top_n", disabled=pages_mode.startswith("All"))
+    all_n = n2.number_input("Page limit when auditing all pages", 1, evidence.MAX_PAGES, evidence.ALL_CAP, key="ask_all_n", disabled=not pages_mode.startswith("All"),
+                            help=f"Each page takes about 10 to 20 seconds in a real browser, so 100 pages is roughly 20 to 30 minutes. Up to {evidence.MAX_PAGES} per run.")
     u1, u2, u3 = st.columns(3)
     gtm_files = u1.file_uploader("Tag Manager exports (.json)", type=["json"], accept_multiple_files=True, key="ask_gtm_files",
                                  help="In Tag Manager: Admin, Export Container. Audited offline, no sign-in needed. You can add several.")
     csv_files = u2.file_uploader("GA4 events (.csv)", type=["csv"], accept_multiple_files=True, key="ask_csv_files",
                                  help="A GA4 export with the columns Event name, Hostname, Stream name and Event count. Shows which hostnames and streams send which events.")
-    apk_file = u3.file_uploader("Android app (.apk)", type=["apk"], key="ask_apk_file",
-                                help="Reviewed as a zip file for SDKs, permissions, the Firebase app ID and a consent library. Nothing is installed or run.")
+    apk_file = u3.file_uploader("Android app (.apk, .xapk, .apks, .aab)", type=["apk", "xapk", "apks", "aab"], key="ask_apk_file",
+                                help="Reviewed as a zip file for SDKs, permissions, the Firebase app ID and a consent library. Works on shrunk apps too. Nothing is installed or run.")
 
 
 # ------------------------------------------------------------------------------------------------ doing the work
@@ -223,17 +228,17 @@ def run_plan(plan):
 def gather_evidence(plan):
     """Reads the sitemap and uploads. Adds the chosen pages to the plan. Returns the evidence dict (or None) and notes."""
     ev, notes = {}, []
-    if (sitemap_in or "").strip():
+    if (sitemap_in or "").strip() or sitemap_file is not None:
         with st.spinner("Reading the sitemap..."):
-            sm = evidence.load_sitemap(sitemap_in.strip())
+            sm = evidence.load_sitemap((sitemap_in or "").strip(), seed=sitemap_file.getvalue() if sitemap_file is not None else None)
         notes += sm["notes"]
         if sm["urls"]:
             mode = "all" if pages_mode.startswith("All") else "templates"
-            picked, note = evidence.pick_pages(sm["urls"], mode, top_n)
+            picked, note = evidence.pick_pages(sm["urls"], mode, int(all_n) if mode == "all" else top_n)
             if note:
                 notes.append(note)
             plan["urls"] = list(dict.fromkeys(plan["urls"] + picked))
-            plan["max_pages"] = min(len(plan["urls"]), evidence.ALL_CAP if mode == "all" else max(top_n, len(plan["urls"])))
+            plan["max_pages"] = len(plan["urls"])
             if "page" not in plan["scopes"]:
                 plan["scopes"].append("page")
             plan["lines"].append(f"Read the sitemap ({len(sm['urls'])} pages), then audit {len(picked)} page(s) chosen as {'the first pages' if mode == 'all' else 'one per template'}.")

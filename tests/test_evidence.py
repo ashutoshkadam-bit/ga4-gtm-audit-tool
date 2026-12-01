@@ -21,7 +21,7 @@ def test_sitemap_templates_and_modes():
     assert got["source"] == "https://x.com/s.xml" and len(got["urls"]) == 45 and any("other hosts" in n for n in got["notes"])
     top, note = evidence.pick_pages(got["urls"], "templates", 4)
     assert top[0] == "https://x.com/" and len(top) == 4 and "templates" in note
-    allp, note2 = evidence.pick_pages(got["urls"] * 2, "all")
+    allp, note2 = evidence.pick_pages(got["urls"] * 2, "all", 30)
     assert len(allp) == evidence.ALL_CAP and note2
 
 
@@ -94,3 +94,36 @@ def test_gtm_export_adapter_and_report_sections():
                            extra=dict(events=ev, apk=apk["facts"], sitemap=dict(source="s.xml", templates=[dict(template="/", count=1, url="https://x.com/")], mode="templates", total=45, audited=["https://x.com/"])))
     md = consultant.to_markdown(doc)
     assert "GA4 data profile" in md and "Android app audit" in md and "Sitemap and page coverage" in md
+
+
+def test_gzip_sitemap_and_uploaded_seed():
+    import gzip
+    plain = evidence.load_sitemap("https://x.com", fetch=fake_fetch({}), seed=gzip.compress(SITEMAP.encode()))
+    assert len(plain["urls"]) == 45
+    assert evidence.decode_sitemap(gzip.compress(b"<loc>a</loc>")) == "<loc>a</loc>"
+    top, note = evidence.pick_pages(plain["urls"], "all", 100)
+    assert len(top) == 45 and "All 45" in note
+
+
+def test_apk_obfuscated_classes_still_detected_by_other_signals():
+    b = io.BytesIO()
+    renamed = b"".join(b"La/b/c%d;" % i for i in range(400))
+    with zipfile.ZipFile(b, "w") as z:
+        z.writestr("AndroidManifest.xml", axml(["com.acme.bank", "com.google.firebase.provider.FirebaseInitProvider", "android.permission.INTERNET"]))
+        z.writestr("classes.dex", renamed + b"https://app-measurement.com/a")
+        z.writestr("META-INF/appsflyer-1.0.version", b"1")
+    r = evidence.analyze_apk(b.getvalue(), "o.apk")
+    c = {f["check"]: f for f in r["findings"]}
+    assert c["Firebase Analytics SDK"]["status"] == "PASS" and "manifest" in c["Firebase Analytics SDK"]["detail"]
+    assert "AppsFlyer" in r["facts"]["sdks"] and r["facts"]["obfuscated"] > 0.5
+    assert "obfuscated" in c["App package"]["detail"]
+
+
+def test_xapk_bundle_reads_inner_apk():
+    inner = make_apk()
+    b = io.BytesIO()
+    with zipfile.ZipFile(b, "w") as z:
+        z.writestr("com.acme.apk", inner)
+        z.writestr("manifest.json", "{}")
+    r = evidence.analyze_apk(b.getvalue(), "a.xapk")
+    assert r["facts"]["package"] == "com.acme.bank"

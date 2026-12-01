@@ -95,6 +95,31 @@ def safe_fetch(url, session=None):
         return 0, cur, "", f"could not load: {type(e).__name__}"
 
 
+def safe_fetch_bytes(url, session=None, limit=40_000_000):
+    """Like safe_fetch but returns raw bytes (for compressed sitemaps). Returns (status_code, final_url, bytes, error)."""
+    s_ = session or requests.Session()
+    cur = normalize(url)
+    try:
+        for _ in range(MAX_REDIRECTS + 1):
+            _check_public(cur)
+            r = s_.get(cur, headers={"User-Agent": USER_AGENT, "Accept": "application/xml,text/xml,*/*;q=0.8"}, timeout=(6, 30), stream=True, allow_redirects=False)
+            if r.is_redirect or r.is_permanent_redirect:
+                loc = r.headers.get("Location")
+                r.close()
+                if not loc:
+                    return r.status_code, cur, b"", "redirect without a destination"
+                cur = urljoin(cur, loc)
+                continue
+            body = r.raw.read(limit + 1, decode_content=True)
+            r.close()
+            return r.status_code, cur, body[:limit], ""
+        return 0, cur, b"", "too many redirects"
+    except BlockedAddress as e:
+        return 0, cur, b"", f"blocked: {e}"
+    except requests.RequestException as e:
+        return 0, cur, b"", f"could not load: {type(e).__name__}"
+
+
 def extract_ids(text):
     return dict(gtm=sorted(set(GTM_RE.findall(text))), ga4=sorted(set(GA4_RE.findall(text))),
                 ua=sorted(set(UA_RE.findall(text))), aw=sorted(set(AW_RE.findall(text))),
