@@ -76,6 +76,21 @@ COLLECT_SCRIPT = r"""
     scripts: Array.from(document.scripts).map(s => ({src: s.src || '', inline: !s.src, async: s.async, defer: s.defer,
                                                   type: s.type || '', len: s.src ? 0 : (s.textContent || '').length})).slice(0, 400),
     meta: Array.from(document.querySelectorAll('meta[name],meta[property]')).slice(0, 60).map(m => [m.getAttribute('name') || m.getAttribute('property'), (m.content || '').slice(0, 200)]),
+    dom: (() => {
+      // exact counts from the live page; the saved HTML is cut at MAX_HTML, so it cannot be used for totals on big pages
+      try {
+        const q = (s) => Array.from(document.querySelectorAll(s));
+        const imgs = q('img'), ctl = q('a[href],button');
+        const named = (e) => !!((e.textContent || '').trim() || e.getAttribute('aria-label') || e.title || e.getAttribute('aria-labelledby') || e.querySelector('img[alt]:not([alt=""])'));
+        return {nodes: document.getElementsByTagName('*').length, imgs: imgs.length,
+                imgsNoAlt: imgs.filter(i => i.getAttribute('alt') === null).length,
+                imgsNoDim: imgs.filter(i => !(i.getAttribute('width') && i.getAttribute('height')) && !/\.svg(\?|$)/i.test(i.currentSrc || i.src || '')).length,
+                headings: q('h1,h2,h3,h4,h5,h6').map(h => +h.tagName[1]).slice(0, 3000), controls: ctl.length, unlabelled: ctl.filter(e => !named(e)).length,
+                autoplay: q('video[autoplay]').length, videos: q('video').length,
+                ld: q('script[type="application/ld+json"]').map(s => (s.textContent || '').slice(0, 30000)).slice(0, 20),
+                viewport: (document.querySelector('meta[name=viewport]') || {}).content || ''};
+      } catch (e) { return null; }
+    })(),
     iframes: Array.from(document.querySelectorAll('iframe')).map(f => f.src || '').filter(Boolean).slice(0, 60),
     links: {canonical: (document.querySelector('link[rel=canonical]') || {}).href || '', preconnect: Array.from(document.querySelectorAll('link[rel=preconnect],link[rel=dns-prefetch]')).map(l => l.href).slice(0, 40)}
   };
@@ -465,5 +480,5 @@ def capture(url, device="desktop", wait_s=8, scroll=True, consent="none", timeou
         storage=collected.get("storage", {}), globals=collected.get("globals", []), perf=collected.get("perf", {}),
         datalayer=collected.get("dataLayer", []), title=collected.get("title", ""), lang=collected.get("lang", ""),
         scripts=collected.get("scripts", []), meta=collected.get("meta", []), iframes=collected.get("iframes", []),
-        links=collected.get("links", {}), html=html, consent=consent_info,
+        links=collected.get("links", {}), dom=collected.get("dom") or {}, html=html, consent=consent_info,
         csp=collected.get("csp", []), datalayer_first_ms=collected.get("dlFirst"), gtm_runtime=collected.get("gtmRuntime", []))

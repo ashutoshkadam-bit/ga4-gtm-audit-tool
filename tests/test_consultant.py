@@ -1,0 +1,30 @@
+from gga import consultant
+
+
+def F(check, status, detail="x", scope="PAGE"):
+    return dict(scope=scope, account="a.com", entity="a.com", entity_id="a.com", check=check, status=status, detail=detail)
+
+
+FIND = [F("GTM container loads", "FAIL", "gtm.js blocked"), F("Mixed content", "FAIL", "http://a/x.js"), F("Caching", "WARN", "no cache"),
+        F("Tracking before consent", "FAIL", "GA4 fired"), F("HTTPS", "PASS")]
+CAP = dict(status=200, requests=[dict(url="https://www.google-analytics.com/g/collect?em=bob%40mail.com", host="www.google-analytics.com", third_party=True)])
+CONT = {"GTM-1": dict(id="GTM-1", source="live", version="3", name="n", tags=[dict(label="GA4 event", paused=False)], counts={}, ids={"ga4": ["G-1"]}, events=["purchase"], notes=[])}
+
+
+def test_sections_and_register():
+    doc = consultant.build(FIND, dict(url="https://a.com"), CAP, None, CONT)
+    md = consultant.to_markdown(doc)
+    for h in ["1. Executive summary", "Direct answers", "Scorecard", "Issue register", "2. Scope, method and limits", "3. Measurement architecture",
+              "How events are recorded", "How to read severity", "8. Fix plan and roadmap", "9. Legal and consent track", "Appendix D", "Done when"]:
+        assert h in md
+    assert "**Evidence**" in md and "**Why it matters.**" in md and "**Fix.**" in md and "Owner:" in md
+    ids = {i["check"]: i for i in doc["issues"]}
+    assert ids["Mixed content"]["sev"] == "P0" and ids["GTM container loads"]["sev"] == "P1" and ids["Caching"]["sev"] == "P2"
+    assert ids["Tracking before consent"]["legal"]
+    assert ids["Personal data in tracking URLs"]["sev"] == "P0"
+
+
+def test_html_escapes_and_prints():
+    doc = consultant.build([F("Caching", "WARN", "<script>alert(1)</script>")], {}, None, None, None)
+    h = consultant.to_html(doc).decode()
+    assert "<script>alert" not in h and "&lt;script&gt;" in h and "@media print" in h

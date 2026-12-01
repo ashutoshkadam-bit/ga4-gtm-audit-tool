@@ -6,7 +6,7 @@ import json
 import pandas as pd
 import streamlit as st
 
-from gga import auth, knowledge, log, pageanalysis, pagecapture, report, site, techdb, ui, workflow
+from gga import auth, consultant, knowledge, log, pageanalysis, pagecapture, report, site, techdb, ui, workflow
 
 S = st.session_state
 WEB = auth.is_web()
@@ -347,3 +347,8 @@ with t_dl:
     d3.download_button("Report (.html)", report.to_html(F, dict(title=f"Page audit: {host}", user=S.get("email", ""), scope_text=cap.get("final_url", ""), days=0)),
                        f"page-audit-{host}-{stamp}.html", "text/html")
     d4.download_button("Network log (.csv)", ndf.to_csv(index=False).encode("utf-8-sig"), f"network-{host}-{stamp}.csv", "text/csv")
+    doc = consultant.build(F, dict(url=cap.get("final_url", "")), cap, an, {})
+    st.markdown("**Full consultant report**: executive summary, issue register, evidence, fixes, roadmap and acceptance tests.")
+    f1, f2 = st.columns(2)
+    f1.download_button("Full audit report (.html, print to PDF)", consultant.to_html(doc), f"full-report-{host}-{stamp}.html", "text/html", type="primary", key="pa_full_h")
+    f2.download_button("Full audit report (.md)", consultant.to_markdown(doc).encode("utf-8"), f"full-report-{host}-{stamp}.md", "text/markdown", key="pa_full_m")

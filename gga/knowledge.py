@@ -362,6 +362,163 @@ GUIDES.update({
 })
 
 
+# ---------------------------------------------------------------------- extra page checks (gga/pagechecks.py)
+_DL_SRC = ("Google: The data layer", "https://developers.google.com/tag-platform/tag-manager/datalayer")
+_CSP_SRC = ("MDN: Content Security Policy", MDN + "HTTP/CSP")
+_H_SRC = ("MDN: Heading elements", MDN + "HTML/Reference/Elements/Heading_Elements")
+GUIDES.update({
+    "Consent Mode state": dict(
+        why="Without a Consent Mode default, Google tags behave as if every visitor agreed to analytics and advertising storage. "
+            "The hit carries no sign of a denied choice, so cookies and identifiers are set before anyone has decided. Under India's DPDP Act and "
+            "similar laws that is a compliance risk for a bank or any site that handles financial data.",
+        fix="Add a consent management tool and set Consent Mode defaults (denied for ad_storage, analytics_storage, ad_user_data and ad_personalization) "
+            "in a Consent Initialization trigger that fires before every other tag, then update them when the visitor chooses.",
+        source=_CONSENT_SRC),
+    "Ads signals before consent": dict(
+        why="Advertising requests that fire before a consent choice can create ad profiles for visitors who did not agree.",
+        fix="Hold Google Ads, DoubleClick and remarketing tags until consent is granted, or send them in denied mode so they carry no identifiers.",
+        source=_CONSENT_SRC),
+    "HSTS strength": dict(
+        why="A short HSTS lifetime, or one that skips subdomains, leaves a window where a browser can be tricked onto plain http.",
+        fix="Send Strict-Transport-Security with max-age of at least 31536000, includeSubDomains, and preload once every subdomain is https.",
+        source=("MDN: Strict-Transport-Security", MDN + "HTTP/Headers/Strict-Transport-Security")),
+    "CSP strength": dict(
+        why="A policy that allows 'unsafe-inline' or 'unsafe-eval' for scripts, or a wildcard, no longer stops injected script. "
+            "Missing object-src, base-uri or frame-ancestors leaves other injection and clickjacking routes open.",
+        fix="Move to nonces or hashes with 'strict-dynamic', drop 'unsafe-eval', add object-src 'none', base-uri 'self' and frame-ancestors, "
+            "and trial the stricter policy in Content-Security-Policy-Report-Only first.",
+        source=_CSP_SRC),
+    "CSP versus loaded hosts": dict(
+        why="Third-party hosts that load without being listed mean the policy is report-only, overridden by a wider rule, or has a gap.",
+        fix="Compare the hosts with the policy, then list the ones you trust and remove the ones you do not.",
+        source=_CSP_SRC),
+    "CSP vendor list drift": dict(
+        why="Hosts that stay in the policy after a tool is retired widen what an attacker can use, and long lists get harder to review.",
+        fix="Confirm which allowed hosts are still used on other pages, and remove the rest.",
+        source=_CSP_SRC),
+    "Server information headers": dict(
+        why="Headers that name the platform, version or internal host help an attacker pick a known weakness. The risk is low but easy to remove.",
+        fix="Strip or generalise X-Powered-By, Server version strings and internal routing headers at the CDN or web server."),
+    "Deprecated headers": dict(
+        why="X-XSS-Protection is ignored by current browsers, and in old ones it could create new problems.",
+        fix="Remove it (or set it to 0) and rely on a Content-Security-Policy.",
+        source=("MDN: X-XSS-Protection", MDN + "HTTP/Headers/X-XSS-Protection")),
+    "IP lookup services": dict(
+        why="A call to a public IP lookup service sends every visitor's address to a third party, which needs a basis under privacy law and is rarely needed.",
+        fix="Use the IP the server or CDN already sees, or remove the tag that makes the call."),
+    "dataLayer page context": dict(
+        why="Without page type, section, language or user status in the dataLayer, reports can only be split by URL, which breaks when URLs change.",
+        fix="Push one page-level object before the Tag Manager snippet, and read its values in GTM variables.",
+        source=_DL_SRC),
+    "dataLayer auto-event noise": dict(
+        why="All-click and link-click triggers push an event, with the clicked element, for every click. That bloats the dataLayer, slows the page, and can double count if two tags listen.",
+        fix="Replace them with explicit events on the elements that matter (data attributes or pushes from code), or filter the trigger to specific selectors.",
+        source=_DL_SRC),
+    "dataLayer event naming": dict(
+        why="GA4 event names are case-sensitive, so 'Select Card' and 'select_card' report separately.",
+        fix="Agree one convention (snake_case is Google's) and rename the outliers in the code that pushes them.",
+        source=_DL_SRC),
+    "dataLayer personal data": dict(
+        why="Personal values in analytics data break Google's terms and privacy law, and are hard to remove once collected.",
+        fix="Stop pushing the value, hash it only if the use is allowed, and ask Google to delete the affected data.",
+        source=("Analytics Help: Best practices to avoid sending PII", GA + "6366373")),
+    "Title tag": dict(
+        why="Long titles are cut off in search results, and a repeated brand wastes the limited space.",
+        fix="Keep titles near 60 characters, with the page topic first and the brand once at the end.",
+        source=("MDN: The title element", MDN + "HTML/Reference/Elements/title")),
+    "Meta description": dict(
+        why="Search engines show it under the title, and a missing or overlong one is replaced by arbitrary page text.",
+        fix="Write a unique summary of about 150 characters for each page.",
+        source=("MDN: The meta element", MDN + "HTML/Reference/Elements/meta/name")),
+    "Canonical link": dict(
+        why="Without a canonical tag, address variants (tracking parameters, http and https) can split ranking across copies.",
+        fix='Add <link rel="canonical"> pointing to the preferred address of each page.'),
+    "Open Graph tags": dict(
+        why="Social and messaging apps build link previews from these tags. Missing ones give plain or wrong previews.",
+        fix="Add og:title, og:description, og:image and og:url.",
+        source=("The Open Graph protocol", "https://ogp.me/")),
+    "Structured data": dict(
+        why="Valid JSON-LD helps search engines show rich results. Invalid blocks are ignored.",
+        fix="Validate the markup and fix JSON syntax errors.",
+        source=("Google: Intro to structured data", "https://developers.google.com/search/docs/appearance/structured-data/intro-structured-data")),
+    "Heading structure": dict(
+        why="Exactly one H1 gives search engines and screen readers a clear page topic.",
+        fix="Use one H1 for the page title and H2 to H6 in order below it.",
+        source=_H_SRC),
+    "Heading order": dict(
+        why="Skipped levels or a heavy imbalance between H2 and H3 makes the outline hard to follow for screen-reader users.",
+        fix="Do not skip levels, and choose headings by structure rather than by size.",
+        source=_H_SRC),
+    "Pinch-zoom allowed": dict(
+        why="Blocking zoom stops low-vision visitors from enlarging text and fails WCAG success criterion 1.4.4.",
+        fix="Remove user-scalable=no and maximum-scale from the viewport meta tag.",
+        source=("WCAG 2.2: Resize Text", "https://www.w3.org/WAI/WCAG22/Understanding/resize-text.html")),
+    "Page language": dict(
+        why="Screen readers and translation tools use the lang attribute to pick pronunciation and language.",
+        fix='Set lang on the html element, such as lang="en".',
+        source=("MDN: lang attribute", MDN + "HTML/Reference/Global_attributes/lang")),
+    "Image alt text": dict(
+        why="Images with no alt attribute are read out as file names, or skipped, by screen readers.",
+        fix='Add a short description, or alt="" for purely decorative images.',
+        source=("W3C: Images tutorial", "https://www.w3.org/WAI/tutorials/images/")),
+    "Image dimensions": dict(
+        why="Images without width and height let the page jump while they load, which hurts layout stability (CLS).",
+        fix="Add width and height attributes (or CSS aspect-ratio) matching each image.",
+        source=("web.dev: Optimize CLS", WEBDEV + "optimize-cls")),
+    "Unlabelled links and buttons": dict(
+        why="Icon-only links and buttons with no text or aria-label are announced as just 'link' or 'button', so keyboard and screen-reader users cannot tell what they do.",
+        fix="Add visible text, or an aria-label or title that names the action.",
+        source=("WCAG 2.2: Link Purpose", "https://www.w3.org/WAI/WCAG22/Understanding/link-purpose-in-context.html")),
+    "DOM size": dict(
+        why="Very large pages cost more memory and slow style and layout work, especially on mid-range phones.",
+        fix="Load below-the-fold sections on demand and remove hidden duplicate markup such as separate desktop and mobile menus.",
+        source=("Chrome: Avoid an excessive DOM size", "https://developer.chrome.com/docs/lighthouse/performance/dom-size")),
+    "Autoplay media": dict(
+        why="Several autoplay videos and large GIFs use bandwidth before the visitor acts, and moving content that cannot be paused fails WCAG 2.2.2.",
+        fix="Load video on demand, compress or replace GIFs with video, and give moving content a pause control.",
+        source=("WCAG 2.2: Pause, Stop, Hide", "https://www.w3.org/WAI/WCAG22/Understanding/pause-stop-hide.html")),
+    "Extra page checks": dict(
+        why="One group of the extra page checks could not run on this capture.",
+        fix="Run the page audit again, and report the message if it repeats."),
+})
+
+
+# ---------------------------------------------------------------------- exported container checks (gga/gtmexport.py)
+GUIDES.update({
+    "Consent initialization": dict(
+        why="Consent Mode defaults must be set before any other tag runs. Only a tag on the Consent Initialization trigger is guaranteed to run first.",
+        fix="Put your consent tool's default-settings tag (or a Consent Mode template tag) on the Consent Initialization - All Pages trigger.",
+        source=_CONSENT_SRC),
+    "Unfiltered click triggers": dict(
+        why="A click trigger with no condition fires on every click on the page. Each one pushes an event with the clicked element, which bloats the dataLayer and can send unwanted hits.",
+        fix="Add a condition (Click Classes, Click ID, or a CSS selector), or use a custom event pushed by the page for the elements you care about."),
+    "Duplicate GA4 configuration": dict(
+        why="Two active Google tags for the same measurement ID can send every page view twice, doubling traffic numbers.",
+        fix="Keep one Google tag per measurement ID, firing once per page, and pause or delete the extra.",
+        source=_SETUP_SRC),
+    "Multiple GA4 properties": dict(
+        why="Sending to several measurement IDs is valid (for example a roll-up property), but it is easy to do by accident.",
+        fix="Confirm each measurement ID is intended and owned."),
+    "Risky Custom HTML": dict(
+        why="Custom HTML runs with full access to the page. document.write, eval, insecure scripts and reads of form fields can break the page, leak data or open a security hole.",
+        fix="Replace them with a vetted tag template, load scripts over https from a known host, and never read password, card or ID fields."),
+    "Custom JavaScript variables": dict(
+        why="Custom JavaScript variables run on every evaluation and are hard to audit. Recorded for reference.",
+        fix="Prefer built-in or template variables where one exists, and keep the code short and tested."),
+    "Ad tags without consent checks": dict(
+        why="Advertising and marketing tags with no consent settings may fire for visitors who refused marketing cookies.",
+        fix="Open each tag's Advanced settings > Consent settings and require ad_storage (and ad_user_data and ad_personalization where used).",
+        source=_CONSENT_SRC),
+    "GA4 event naming in tags": dict(
+        why="GA4 event names are case-sensitive, so mixed styles split reports.",
+        fix="Rename event tags to one convention (snake_case) and update reports that used the old names.",
+        source=("Analytics Help: Event naming rules", GA + "13316687")),
+    "Container organisation": dict(
+        why="A large container with no folders or naming convention is slow to review and easy to break.",
+        fix="Group tags, triggers and variables into folders and adopt one naming pattern, such as 'GA4 - event - name'."),
+})
+
+
 def guide(check):
     """Returns dict(why, fix, source=(title, url) or None) for a check name, or None."""
     g = GUIDES.get(check)

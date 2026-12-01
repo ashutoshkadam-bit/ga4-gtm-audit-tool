@@ -7,7 +7,7 @@ import re
 import time
 from urllib.parse import parse_qsl, urljoin, urlparse
 
-from . import techdb
+from . import pagechecks, techdb
 
 TMS = {"Google Tag Manager", "Adobe Launch (Tags)", "Tealium iQ", "Ensighten", "Segment", "Signal (BrightTag)",
        "GTM (first-party or server-side loader)"}
@@ -446,4 +446,5 @@ def to_findings(cap, an):
         thirdp = [c["name"] for c in ck if c["third_party"]]
         if thirdp:
             A("Third-party cookies", "INFO", f"{len(thirdp)} cookies from other domains: {', '.join(thirdp[:8])}")
+    out += pagechecks.findings(cap, an)
     return out

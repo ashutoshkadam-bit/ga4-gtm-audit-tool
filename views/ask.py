@@ -7,7 +7,7 @@ import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
 
-from gga import auth, core, gtmjs, log, pageanalysis, pagecapture, query, report, schedule, site, ui, workflow
+from gga import auth, consultant, core, gtmjs, log, pageanalysis, pagecapture, query, report, schedule, site, ui, workflow
 
 S = st.session_state
 WEB = auth.is_web()
@@ -268,6 +268,12 @@ def show_page(p, key):
     components.html(workflow.to_html(root, dict(when=R["when"])).decode("utf-8"), height=900, scrolling=True)
     ui.section("downloads", "04", "Downloads", "Take the report with you.")
     downloads(f"audit-{(an or {}).get('page_host', 'containers')}", root, F, cap, key)
+    doc = consultant.build(F, dict(url=p["url"], when=R["when"]), cap, an, p["containers"])
+    st.markdown("**Full consultant report**: executive summary, issue register, evidence, fixes, roadmap and acceptance tests.")
+    stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M")
+    c1, c2 = st.columns(2)
+    c1.download_button("Full audit report (.html, print to PDF)", consultant.to_html(doc), f"full-report-{doc['host']}-{stamp}.html", "text/html", key=f"dl_full_h_{key}", type="primary")
+    c2.download_button("Full audit report (.md)", consultant.to_markdown(doc).encode("utf-8"), f"full-report-{doc['host']}-{stamp}.md", "text/markdown", key=f"dl_full_m_{key}")
 
 
 if R["pages"]:

@@ -7,7 +7,7 @@ import datetime
 import pathlib
 import collections
 
-from gga import auth, core, report
+from gga import auth, core, gtmexport, report
 
 
 def main():
@@ -20,7 +20,29 @@ def main():
     ap.add_argument("--out", default="audit_results")
     ap.add_argument("--list", action="store_true", help="list accessible accounts and exit")
     ap.add_argument("--sign-in", action="store_true", help="force a fresh Google sign-in")
+    ap.add_argument("--gtm-export", nargs="+", metavar="FILE", help="audit exported container JSON files offline (no sign-in needed)")
     a = ap.parse_args()
+
+    if a.gtm_export:
+        findings, inventory = [], []
+        for f in a.gtm_export:
+            try:
+                fnd, inv = gtmexport.audit(pathlib.Path(f).read_text(encoding="utf-8-sig"), account=pathlib.Path(f).name)
+            except (OSError, gtmexport.ExportError) as e:
+                print(f"Skipped {f}: {e}")
+                continue
+            findings += fnd
+            inventory.append(inv)
+            print(f"{f}: {sum(1 for x in fnd if x['status'] == 'FAIL')} fail, {sum(1 for x in fnd if x['status'] == 'WARN')} warn")
+        if findings:
+            out = pathlib.Path(a.out) / datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+            out.mkdir(parents=True, exist_ok=True)
+            meta = dict(title="GTM export audit", user="", scope_text=", ".join(a.gtm_export), days=0)
+            (out / "findings.csv").write_bytes(report.to_csv(findings, report.COLS))
+            (out / "audit.xlsx").write_bytes(report.to_xlsx(findings, inventory))
+            (out / "report.html").write_bytes(report.to_html(findings, meta))
+            print("Saved to", out.resolve())
+        return
 
     creds = None if a.sign_in else auth.load_credentials()
     if not creds:

@@ -60,6 +60,55 @@ def tparam(tag, key):
     return None
 
 
+def gtm_version_checks(v, A, html_threshold=5):
+    """Hygiene checks on one container version (live version from the API, or an exported file). Returns the GA4 IDs found."""
+    tags, trigs, vars_ = v.get("tag", []), v.get("trigger", []), v.get("variable", [])
+    A("Published version", "PASS", f"live v{v.get('containerVersionId')} '{v.get('name', '')}': "
+      f"{len(tags)} tags, {len(trigs)} triggers, {len(vars_)} variables")
+    if not tags:
+        A("Tags present", "WARN", "live version has no tags")
+    blob = json.dumps(v)
+    ids = sorted(set(GID_ANY.findall(blob)))
+    names = lambda xs: ", ".join(xs)[:300]  # noqa: E731
+
+    paused = [t["name"] for t in tags if t.get("paused")]
+    A("Paused tags", "WARN" if paused else "PASS", f"{len(paused)}: " + names(paused))
+    used = set()
+    for t in tags:
+        used.update(t.get("firingTriggerId", []))
+        used.update(t.get("blockingTriggerId", []))
+    for t in trigs:
+        if t.get("type") == "triggerGroup":
+            used.update(re.findall(r"\d+", json.dumps(t.get("parameter", []))))
+    notrig = [t["name"] for t in tags if not t.get("firingTriggerId") and not t.get("paused")
+              and not t.get("setupTag") and not t.get("teardownTag")]
+    A("Tags with no firing trigger", "WARN" if notrig else "PASS", f"{len(notrig)}: " + names(notrig))
+    ut = [t["name"] for t in trigs if t["triggerId"] not in used]
+    A("Unused triggers", "WARN" if ut else "PASS", f"{len(ut)}: " + names(ut))
+    uv = [x["name"] for x in vars_ if blob.count("{{" + x["name"] + "}}") == 0]
+    A("Unused variables", "WARN" if uv else "PASS", f"{len(uv)}: " + names(uv))
+    groups = collections.defaultdict(list)
+    for t in tags:
+        key = (t.get("type"), json.dumps(sorted(t.get("parameter", []), key=lambda p: p.get("key", "")),
+                                         sort_keys=True), tuple(sorted(t.get("firingTriggerId", []))))
+        groups[key].append(t["name"])
+    dups = [" = ".join(n) for n in groups.values() if len(n) > 1]
+    A("Duplicate tags", "WARN" if dups else "PASS", f"{len(dups)}: " + "; ".join(dups)[:300])
+    ua = [t["name"] for t in tags if t.get("type") == "ua" or "UA-" in json.dumps(t.get("parameter", []))]
+    A("Universal Analytics remnants", "FAIL" if ua else "PASS", names(ua))
+    hard = [t["name"] for t in tags if t.get("type") in ("gaawe", "gaawc", "googtag")
+            and GID.match(tparam(t, "measurementId") or tparam(t, "tagId") or "")]
+    A("Hardcoded GA4 IDs in tags", "WARN" if hard else "PASS", f"{len(hard)}: " + names(hard))
+    html = [t for t in tags if t.get("type") == "html"]
+    A("Custom HTML tags", "WARN" if len(html) > html_threshold else "INFO", f"{len(html)} custom HTML tags")
+    bad = [t["name"] for t in tags if re.match(r"^(New Tag|Untitled|Copy of|test)", t["name"], re.I)]
+    A("Default/test tag names", "WARN" if bad else "PASS", names(bad))
+    nc = [t for t in tags if t.get("consentSettings", {}).get("consentStatus", "notSet") == "notSet"]
+    A("Tag consent settings", "INFO" if nc else "PASS", f"{len(nc)}/{len(tags)} tags have no additional consent settings")
+    A("GA4 IDs referenced", "INFO", " ".join(ids))
+    return ids
+
+
 class Auditor:
     def __init__(self, creds, options=None):
         self.o = {**DEFAULTS, **(options or {})}
@@ -225,50 +274,7 @@ class Auditor:
             A("Published version", "FAIL" if e.resp.status == 404 else "ERROR",
               "container never published" if e.resp.status == 404 else short_err(e))
             return out, dict(scope="GTM", account=acct, entity=ent, entity_id=cid, ids="")
-        tags, trigs, vars_ = v.get("tag", []), v.get("trigger", []), v.get("variable", [])
-        A("Published version", "PASS", f"live v{v.get('containerVersionId')} '{v.get('name', '')}': "
-          f"{len(tags)} tags, {len(trigs)} triggers, {len(vars_)} variables")
-        if not tags:
-            A("Tags present", "WARN", "live version has no tags")
-        blob = json.dumps(v)
-        ids = sorted(set(GID_ANY.findall(blob)))
-        names = lambda xs: ", ".join(xs)[:300]  # noqa: E731
-
-        paused = [t["name"] for t in tags if t.get("paused")]
-        A("Paused tags", "WARN" if paused else "PASS", f"{len(paused)}: " + names(paused))
-        used = set()
-        for t in tags:
-            used.update(t.get("firingTriggerId", []))
-            used.update(t.get("blockingTriggerId", []))
-        for t in trigs:
-            if t.get("type") == "triggerGroup":
-                used.update(re.findall(r"\d+", json.dumps(t.get("parameter", []))))
-        notrig = [t["name"] for t in tags if not t.get("firingTriggerId") and not t.get("paused")
-                  and not t.get("setupTag") and not t.get("teardownTag")]
-        A("Tags with no firing trigger", "WARN" if notrig else "PASS", f"{len(notrig)}: " + names(notrig))
-        ut = [t["name"] for t in trigs if t["triggerId"] not in used]
-        A("Unused triggers", "WARN" if ut else "PASS", f"{len(ut)}: " + names(ut))
-        uv = [x["name"] for x in vars_ if blob.count("{{" + x["name"] + "}}") == 0]
-        A("Unused variables", "WARN" if uv else "PASS", f"{len(uv)}: " + names(uv))
-        groups = collections.defaultdict(list)
-        for t in tags:
-            key = (t.get("type"), json.dumps(sorted(t.get("parameter", []), key=lambda p: p.get("key", "")),
-                                             sort_keys=True), tuple(sorted(t.get("firingTriggerId", []))))
-            groups[key].append(t["name"])
-        dups = [" = ".join(n) for n in groups.values() if len(n) > 1]
-        A("Duplicate tags", "WARN" if dups else "PASS", f"{len(dups)}: " + "; ".join(dups)[:300])
-        ua = [t["name"] for t in tags if t.get("type") == "ua" or "UA-" in json.dumps(t.get("parameter", []))]
-        A("Universal Analytics remnants", "FAIL" if ua else "PASS", names(ua))
-        hard = [t["name"] for t in tags if t.get("type") in ("gaawe", "gaawc", "googtag")
-                and GID.match(tparam(t, "measurementId") or tparam(t, "tagId") or "")]
-        A("Hardcoded GA4 IDs in tags", "WARN" if hard else "PASS", f"{len(hard)}: " + names(hard))
-        html = [t for t in tags if t.get("type") == "html"]
-        A("Custom HTML tags", "WARN" if len(html) > self.o["html_threshold"] else "INFO", f"{len(html)} custom HTML tags")
-        bad = [t["name"] for t in tags if re.match(r"^(New Tag|Untitled|Copy of|test)", t["name"], re.I)]
-        A("Default/test tag names", "WARN" if bad else "PASS", names(bad))
-        nc = [t for t in tags if t.get("consentSettings", {}).get("consentStatus", "notSet") == "notSet"]
-        A("Tag consent settings", "INFO" if nc else "PASS", f"{len(nc)}/{len(tags)} tags have no additional consent settings")
-        A("GA4 IDs referenced", "INFO", " ".join(ids))
+        ids = gtm_version_checks(v, A, self.o["html_threshold"])
         time.sleep(self.o["delay"])
         return out, dict(scope="GTM", account=acct, entity=ent, entity_id=cid, ids=" ".join(ids))
 

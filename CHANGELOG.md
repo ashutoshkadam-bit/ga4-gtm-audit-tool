@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased (full consultant report, extra page checks, container export audit)
+- New `gga/consultant.py`: a full consultant-style audit report modelled on a professional analytics audit write-up. It has key facts, a severity guide (P0, P1, P2 and a separate legal track), an executive summary with direct answers, scorecard and issue register, scope and limits, measurement architecture, dataLayer versus Tag Manager versus GA4, findings with Evidence, Why it matters, Fix, Owner and Effort, a roadmap, and appendices ending in a fix register with acceptance tests. Download it as print-ready HTML (save as PDF) or Markdown from Audit anything and Page audit. It also flags e-mail addresses in tracking URLs as P0.
+- New `gga/pagechecks.py`, run by every page audit: Consent Mode state (reads the `gcd` and `gcs` hit parameters), ads signals before consent,
+  HSTS and CSP strength, CSP versus loaded hosts and vendor-list drift, server-information headers, IP lookup services, dataLayer quality
+  (page context, auto-event noise, event naming, personal data), SEO (title, description, canonical, Open Graph, JSON-LD, headings) and
+  accessibility (pinch-zoom, language, alt text, image size, unlabelled controls, DOM size, autoplay media). Each has a fix guide.
+- Page capture now records exact page counts from the live DOM (`dom`), because the saved HTML is cut at 600 KB. Captures without them fall back to the HTML and say when counts are minimums.
+- New `gga/gtmexport.py` and `python cli.py --gtm-export file.json ...`: audit an exported Tag Manager container offline with no sign-in. It reuses the
+  API hygiene checks (now `core.gtm_version_checks`) and adds Consent Initialization, unfiltered click triggers, duplicate GA4 configuration,
+  risky Custom HTML, advertising tags without consent checks and event naming.
+
 ## 1.4.0 (audit anything, full structured report)
 - New default page **Audit anything**: type what you want checked in your own words (a website, a GTM-XXXX container, a G-XXXX ID, a GA4
   property, or account names). The tool shows what it understood, runs the right audits and builds one report. No AI service is involved.
