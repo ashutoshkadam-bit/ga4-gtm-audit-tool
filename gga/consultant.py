@@ -337,7 +337,7 @@ def build(findings, meta=None, cap=None, an=None, containers=None, extra=None):
          f"{n_p['P0']} P0, {n_p['P1']} P1 and {n_p['P2']} P2 issues were found."],
         ["Are events recorded in the dataLayer?", dl_txt],
         ["Do the containers load and fire?", ("No. " + "; ".join(f"{i['check']}" for i in cl) + " reported problems.") if cl else
-         ("Yes. " + (f"{n_cont} container(s) were read. " if n_cont else "No container configuration was read, but ") + "no load failure was seen on the page." if cap else
+         ("Yes. " + (f"{n_cont} container(s) were read. " if n_cont else "No container configuration was read, but ") + ("No load failure" if n_cont else "no load failure") + " was seen on the page." if cap else
           (f"{n_cont} container(s) were read. Load behaviour needs a page capture." if n_cont else "Not checked."))],
         ["What should be fixed first?", ("; ".join(f"{i['id']} {i['check']}" for i in first) + ".") if first else "Nothing urgent was found."],
         ["Is consent handled correctly?", f"{n_legal} consent or privacy issue(s) need a decision from legal and privacy owners. See section {num['legal']}." if n_legal else "No consent issue was detected. A consent test still needs a clean browser profile."]])

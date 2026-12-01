@@ -6,7 +6,7 @@ import json
 import pandas as pd
 import streamlit as st
 
-from gga import auth, consultant, knowledge, log, pageanalysis, pagecapture, report, site, techdb, ui, workflow
+from gga import auth, consultant, deck, knowledge, log, pageanalysis, pagecapture, report, site, techdb, ui, workflow
 
 S = st.session_state
 WEB = auth.is_web()
@@ -349,7 +349,9 @@ with t_dl:
     d4.download_button("Network log (.csv)", ndf.to_csv(index=False).encode("utf-8-sig"), f"network-{host}-{stamp}.csv", "text/csv")
     doc = consultant.build(F, dict(url=cap.get("final_url", "")), cap, an, {})
     st.markdown("**Full consultant report**: executive summary, issue register, evidence, fixes, roadmap and acceptance tests.")
-    f1, f2, f3 = st.columns(3)
+    f1, f2, f3, f4 = st.columns(4)
     f1.download_button("Download PDF", consultant.to_pdf(doc), f"full-report-{host}-{stamp}.pdf", "application/pdf", type="primary", key="pa_full_p")
     f2.download_button("Download HTML", consultant.to_html(doc), f"full-report-{host}-{stamp}.html", "text/html", key="pa_full_h")
     f3.download_button("Download Markdown", consultant.to_markdown(doc).encode("utf-8"), f"full-report-{host}-{stamp}.md", "text/markdown", key="pa_full_m")
+    f4.download_button("Download PPTX", deck.to_pptx(doc), f"full-report-{host}-{stamp}.pptx",
+                       "application/vnd.openxmlformats-officedocument.presentationml.presentation", key="pa_full_x")

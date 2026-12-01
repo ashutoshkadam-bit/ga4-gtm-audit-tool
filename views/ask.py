@@ -7,9 +7,10 @@ import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
 
-from gga import auth, consultant, core, evidence, gtmjs, log, pageanalysis, pagecapture, query, report, schedule, site, ui, workflow
+from gga import auth, consultant, core, deck, evidence, gtmjs, log, pageanalysis, pagecapture, query, report, schedule, site, ui, workflow
 
 S = st.session_state
+PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
 WEB = auth.is_web()
 if WEB:
     ui.require_login("Audit anything")  # on a hosted copy the server opens addresses only for signed-in staff
@@ -344,10 +345,11 @@ def show_page(p, key):
     doc = consultant.build(F, dict(url=p["url"], when=R["when"]), cap, an, p["containers"])
     st.markdown("**Full consultant report**: executive summary, issue register, evidence, fixes, roadmap and acceptance tests.")
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M")
-    c1, c2, c3 = st.columns(3)
+    c1, c2, c3, c4 = st.columns(4)
     c1.download_button("Download PDF", consultant.to_pdf(doc), f"full-report-{doc['host']}-{stamp}.pdf", "application/pdf", key=f"dl_full_p_{key}", type="primary")
     c2.download_button("Download HTML", consultant.to_html(doc), f"full-report-{doc['host']}-{stamp}.html", "text/html", key=f"dl_full_h_{key}")
     c3.download_button("Download Markdown", consultant.to_markdown(doc).encode("utf-8"), f"full-report-{doc['host']}-{stamp}.md", "text/markdown", key=f"dl_full_m_{key}")
+    c4.download_button("Download PPTX", deck.to_pptx(doc), f"full-report-{doc['host']}-{stamp}.pptx", PPTX, key=f"dl_full_x_{key}")
 
 
 def evidence_findings(ev):
@@ -372,10 +374,11 @@ def full_report(F, key, cap=None, an=None, conts=None, ev=None, url=""):
             extra["apk"] = ev["apk"]["facts"]
     doc = consultant.build(F, dict(url=url, when=R["when"]), cap, an, conts or {}, extra)
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M")
-    c1, c2, c3 = st.columns(3)
+    c1, c2, c3, c4 = st.columns(4)
     c1.download_button("Download PDF", consultant.to_pdf(doc), f"full-report-{doc['host']}-{stamp}.pdf", "application/pdf", key=f"fr_p_{key}", type="primary")
     c2.download_button("Download HTML", consultant.to_html(doc), f"full-report-{doc['host']}-{stamp}.html", "text/html", key=f"fr_h_{key}")
     c3.download_button("Download Markdown", consultant.to_markdown(doc).encode("utf-8"), f"full-report-{doc['host']}-{stamp}.md", "text/markdown", key=f"fr_m_{key}")
+    c4.download_button("Download PPTX", deck.to_pptx(doc), f"full-report-{doc['host']}-{stamp}.pptx", PPTX, key=f"fr_x_{key}")
 
 
 EV = R.get("evidence")

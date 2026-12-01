@@ -36,3 +36,23 @@ def test_pdf_and_cards():
     assert pdf[:5] == b"%PDF-" and len(pdf) > 3000
     h = consultant.to_html(doc).decode()
     assert 'class="card"' in h and 'class="kpis"' in h and 'id="contents"' in h and "Done when" in h
+
+
+def test_pptx_deck_has_brand_logo_and_structure():
+    import io
+
+    from pptx import Presentation
+
+    from gga import deck
+    doc = consultant.build(FIND, dict(url="https://a.com"), CAP, None, CONT)
+    prs = Presentation(io.BytesIO(deck.to_pptx(doc)))
+    texts = [sh.text_frame.text for sl in prs.slides for sh in sl.shapes if sh.has_text_frame]
+    assert len(prs.slides) >= 8
+    assert any("Prepared by Havas CSA" in t for t in texts)
+    assert any(sh.shape_type == 13 for sh in prs.slides[0].shapes)  # logo picture on the title slide
+    assert any("Mixed content" in t for t in texts) and any("Done when" in t.title() or "DONE WHEN" in t for t in texts)
+
+
+def test_container_view_tolerates_missing_keys():
+    from gga import workflow
+    assert workflow.container_children(dict(source="exported file x", tags=[]))

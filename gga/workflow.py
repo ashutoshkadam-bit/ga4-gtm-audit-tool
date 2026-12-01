@@ -327,6 +327,8 @@ def datalayer_node(cap, an, hits):
 
 # ------------------------------------------------------------------------------------------------------------ tag management
 def container_children(c):
+    c = dict(dict(system_variables=[], variables=[], triggers=[], tags=[], templates=[], folders=[], ids={}, datalayer_vars=[], notes=[], events=[],
+                  source="", version="", counts={}), **c)
     kids = []
     if c["notes"]:
         kids.append(node("Notes", "WARN", " ".join(c["notes"]), key="c_notes"))
