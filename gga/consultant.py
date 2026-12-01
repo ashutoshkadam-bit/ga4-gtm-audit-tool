@@ -168,9 +168,21 @@ _EV = {
     "App package": ("App", "Mobile development", "S", "The package is identified."),
 }
 META.update(_EV)
+META.update({
+    "Test addresses in app": ("App", "Mobile development", "S", "No test or development host appears in the release manifest."),
+    "App debuggable": ("App", "Mobile development", "S", "The release manifest is not debuggable."),
+    "Clear-text traffic": ("App", "Mobile development", "S", "Clear-text traffic is blocked in the release build."),
+    "App backup": ("App", "Mobile development", "S", "allowBackup is false or sensitive files are excluded."),
+    "Target SDK": ("App", "Mobile development", "M", "The target level meets the current Google Play requirement."),
+    "Exported components": ("App", "Mobile development", "M", "Only components that must be reached by other apps are exported, and each is protected."),
+    "Deep links": ("App", "Mobile development", "S", "Every deep link value is validated."),
+    "Event name families": ("Data layer", "Analytics", "M", "Variable values moved out of event names into parameters, and distinct events fall under 400."),
+    "Runaway events": ("Data layer", "Tag management", "S", "No event averages more than 50 per active user in a new export."),
+    "Personal data in event names": ("Consent and privacy", "Legal and web development", "M", "No event name contains an e-mail address or long number in a new export."),
+})
 AREAS = ["Collection", "Data layer", "GA4 configuration", "Tag Manager hygiene", "Consent and privacy", "Security", "Performance", "Network health", "Search and content", "App", "Access"]
 LEGAL = {"Consent and privacy"}
-P0_CHECKS = {"HTTPS", "Mixed content", "dataLayer personal data"}
+P0_CHECKS = {"HTTPS", "Mixed content", "dataLayer personal data", "Personal data in event names"}
 DEFAULT_OWNER = {"Collection": "Tag management", "Data layer": "Web development", "GA4 configuration": "Analytics",
                  "Tag Manager hygiene": "Tag management", "Consent and privacy": "Legal and tag management", "Security": "Security",
                  "Performance": "Web development", "Network health": "Web development", "Search and content": "Web development", "App": "Mobile development", "Access": "Infrastructure"}
@@ -355,7 +367,7 @@ def build(findings, meta=None, cap=None, an=None, containers=None, extra=None):
         rows.append(["GA4 events export", f"{ev['distinct']} distinct events and {ev['total']:,} rows read from {ev.get('name', 'the file')}."])
     if apk:
         rows.append(["Android app", f"Static review of {apk.get('name', 'the APK')} ({apk.get('size_mb', 0)} MB)."])
-    exp = [k for k, c in containers.items() if c.get("source") == "exported file"]
+    exp = [k for k, c in containers.items() if str(c.get("source", "")).startswith("exported file")]
     if exp:
         rows.append(["Tag Manager exports", f"{len(exp)} exported container file(s) audited offline: {', '.join(exp[:6])}."])
     rows.append(["Rules", f"Applied {len(findings)} checks to the evidence. Each issue links to a source in the appendix."])

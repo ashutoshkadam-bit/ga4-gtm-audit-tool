@@ -332,10 +332,10 @@ def container_children(c):
         kids.append(node("Notes", "WARN", " ".join(c["notes"]), key="c_notes"))
     sysv = c["system_variables"]
     kids.append(node("System defined (built-in) variables", "INFO",
-                     f"{len(sysv)} found" + ("" if c["source"].startswith("GTM API") else " (read from the published script; built-in variables that are not used by any tag do not appear)"),
+                     f"{len(sysv)} found" + ("" if c["source"].startswith(("GTM API", "exported file")) else " (read from the published script; built-in variables that are not used by any tag do not appear)"),
                      table=table(["Variable", "Type"], [[v["label"], v.get("type", "")] for v in sysv]) if sysv else None, key="c_sysvars"))
     vs = c["variables"]
-    api = c["source"].startswith("GTM API")
+    api = c["source"].startswith(("GTM API", "exported file"))
     cols = ["Name", "Type", "Detail", "Folder"] if api else ["Type", "Detail", "Likely system defined"]
     rows = [([v.get("name", ""), v["label"], v.get("detail", ""), v.get("folder", "")] if api else [v["label"], v.get("detail", ""), "yes" if v.get("system") == "likely" else ""])
             for v in vs]

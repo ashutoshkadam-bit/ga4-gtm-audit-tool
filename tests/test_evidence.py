@@ -87,7 +87,7 @@ def test_apk_static_review():
 def test_gtm_export_adapter_and_report_sections():
     data = json.dumps({"containerVersion": {"container": {"publicId": "GTM-AAA", "name": "Site"}, "tag": [{"name": "GA4", "type": "googtag", "parameter": []}], "trigger": [], "variable": []}})
     f, cont = evidence.export_container(data, "site.json")
-    assert cont["id"] == "GTM-AAA" and cont["source"] == "exported file" and cont["counts"]["tags"] == 1
+    assert cont["id"] == "GTM-AAA" and cont["source"].startswith("exported file") and cont["counts"]["tags"] == 1
     apk = evidence.analyze_apk(make_apk())
     ev = evidence.analyze_events_csv(CSV.encode())
     doc = consultant.build(f + apk["findings"] + ev["findings"], dict(url="https://x.com"), None, None, {"GTM-AAA": cont},
@@ -127,3 +127,21 @@ def test_xapk_bundle_reads_inner_apk():
         z.writestr("manifest.json", "{}")
     r = evidence.analyze_apk(b.getvalue(), "a.xapk")
     assert r["facts"]["package"] == "com.acme.bank"
+
+
+def test_events_csv_formats_and_deep_checks():
+    semi = "Event name;Hostname;Event count\r\npage_view;a.com;100\r\nclick_alice@mail.com;a.com;3\r\n".encode("utf-16")
+    r = evidence.analyze_events_csv(semi, "s.csv")
+    c = {f["check"]: f for f in r["findings"]}
+    assert c["Personal data in event names"]["status"] == "FAIL"
+    big = "Event name,Event count\n" + "\n".join(f"cc_card_{i},5" for i in range(120)) + "\npage_view,50\n"
+    r2 = evidence.analyze_events_csv(big.encode(), "b.csv")
+    assert any(f["check"] == "Event name families" and f["status"] == "WARN" for f in r2["findings"])
+    with pytest.raises(ValueError):
+        evidence.analyze_events_csv(b"Event name,Event count\n", "e.csv")
+
+
+def test_manifest_walker_reads_package_and_flags():
+    d = axml(["com.acme.bank", "android.permission.INTERNET"])
+    m = evidence.parse_manifest(d)
+    assert m["strings"][0] == "com.acme.bank"

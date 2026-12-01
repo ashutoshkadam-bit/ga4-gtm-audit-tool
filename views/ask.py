@@ -390,6 +390,8 @@ if EV:
     if EV.get("gtm"):
         st.markdown(f"**Tag Manager exports**: {len(EV['gtm']['containers'])} container(s) audited offline.")
         ui.summary_block(EV["gtm"]["findings"], "Tag Manager exports", "ask_ev_gtm")
+        gt_root = workflow.build_containers(EV["gtm"]["containers"], "Tag Manager exports", EV["gtm"]["findings"])
+        components.html(workflow.to_html(gt_root, dict(when=R["when"])).decode("utf-8"), height=700, scrolling=True)
     for i, e in enumerate(EV.get("events") or []):
         st.markdown(f"**GA4 events** `{e['name']}`: {e['distinct']} distinct events, {e['total']:,} rows.")
         t1, t2, t3 = st.tabs(["By hostname", "By stream", "Top events"])

@@ -605,3 +605,43 @@ GUIDES.update({
         why="Without a network security configuration the app may allow plain http traffic on older Android versions.",
         fix="Add a network security config that blocks clear-text traffic."),
 })
+
+
+GUIDES.update({
+    "Test addresses in app": dict(
+        why="Links to test or development servers left in a release build can send real users, or their data, to systems that are not secured or monitored.",
+        fix="Remove test hosts from the manifest and the app configuration in release builds, and use build variants to keep them apart."),
+    "App debuggable": dict(
+        why="A debuggable app lets anyone attach a debugger and read its data and memory.",
+        fix="Build the release with debuggable off and check the release manifest before upload.",
+        source=("Android: Debug your app", "https://developer.android.com/studio/debug")),
+    "Clear-text traffic": dict(
+        why="Allowing plain http lets anyone on the network read or change what the app sends.",
+        fix="Remove usesCleartextTraffic or set it to false, and use https for every server.",
+        source=("Android: Network security configuration", "https://developer.android.com/privacy-and-security/security-config")),
+    "App backup": dict(
+        why="With backup on, app data can be copied off the phone.",
+        fix="Set allowBackup to false, or exclude sensitive files with backup rules."),
+    "Target SDK": dict(
+        why="Old target levels miss recent privacy and security protections and are not accepted by Google Play for new or updated apps.",
+        fix="Raise targetSdkVersion to the level Google Play currently requires and test.",
+        source=("Google Play: Target API level requirements", "https://support.google.com/googleplay/android-developer/answer/11926878")),
+    "Exported components": dict(
+        why="Screens, services and receivers that are exported without a permission can be started by any other app on the phone.",
+        fix="Set exported to false unless another app must reach it, and protect the rest with a permission.",
+        source=("Android: App components exported", "https://developer.android.com/privacy-and-security/risks/android-exported")),
+    "Deep links": dict(
+        why="Deep links open the app from outside. Unchecked values in them can be abused.",
+        fix="Validate every value that arrives through a link and prefer verified https app links."),
+    "Event name families": dict(
+        why="When a value such as a card name goes into the event name, each value becomes a new event. That fills the 500 event limit and makes reports hard to use.",
+        fix="Send one event with a parameter, for example select_card with card_name, and register the parameter as a custom dimension.",
+        source=_LIMITS_SRC),
+    "Runaway events": dict(
+        why="An event that fires dozens of times per person usually means a loop, a timer or a trigger on every scroll or click. It inflates counts and can hit quota limits.",
+        fix="Find the tag or code that sends it, add a once-per-page condition or a throttle, and remove the extra triggers."),
+    "Personal data in event names": dict(
+        why="E-mail addresses or long numbers in event names are personal data in analytics. They break platform terms and cannot be edited out of GA4 afterwards.",
+        fix="Stop the code that builds the name, move any needed value to a non-personal parameter, and ask GA4 to delete the affected data if required.",
+        source=("Analytics Help: Best practices to avoid sending PII", GA + "6366369")),
+})
