@@ -17,7 +17,7 @@ def summarize(findings):
         by[(r["scope"], r["account"], r["entity"], r["entity_id"])][r["status"]] += 1
     rows = []
     for (scope, acct, ent, eid), c in by.items():
-        score = max(0, 100 - 20 * c["FAIL"] - 5 * c["WARN"] - 5 * c["ERROR"])
+        score = max(0, 100 - 20 * c["FAIL"] - min(40, 5 * (c["WARN"] + c["ERROR"])))
         rows.append(dict(scope=scope, account=acct, entity=ent, entity_id=eid, score=score,
                          FAIL=c["FAIL"], WARN=c["WARN"], ERROR=c["ERROR"], PASS=c["PASS"], INFO=c["INFO"]))
     rows.sort(key=lambda r: (r["score"], r["account"], r["entity"]))
@@ -90,7 +90,7 @@ def executive_summary(findings, top=8):
     elif tot["FAIL"]:
         headline = f"No item is critical, but {tot['FAIL']} checks failed across {len(fix_first)} kinds of problem. Fix those first."
     elif tot["WARN"]:
-        headline = f"Nothing is broken. {tot['WARN']} warnings are risks or best-practice gaps worth scheduling."
+        headline = f"Nothing failed outright. {tot['WARN']} warnings are risks or best-practice gaps worth scheduling."
     else:
         headline = "No failures or warnings were found."
     return dict(empty=False, average=avg, rating=rating(avg), headline=headline, items=len(items), accounts=len(accounts),
@@ -128,7 +128,7 @@ def summary_markdown(s):
 
 
 # ------------------------------------------------------------------ detailed summary (everything explained)
-SCORE_RULE = "Each item starts at 100. Every failed check takes off 20 points and every warning or check that could not run takes off 5."
+SCORE_RULE = "Each item starts at 100. Every failed check takes off 20 points and every warning or check that could not run takes off 5, but warnings alone never take off more than 40, so only failures can make an item critical."
 LIMITS = ("The audit is read-only. It reads the live published Tag Manager version and recent GA4 data, so a draft that is not published, "
           "traffic that has not happened yet and GA4 internal-traffic filters are outside what it can see. A page audit shows one visit with "
           "one browser, so different consent choices, devices or logged-in states can behave differently.")
@@ -189,7 +189,7 @@ def detailed_markdown(d):
     es, t = d["summary"], d["totals"]
     scope_txt = ", ".join(f"{n} {k}" for k, n in d["scopes"].items())
     o = [f"## {d['title']}: detailed summary", "", "### 1. What was audited",
-         f"{len(d['items'])} items were checked ({scope_txt}) across {es['accounts']} accounts, running {es['checks']} checks in total. "
+         f"{len(d['items'])} {'item was' if len(d['items']) == 1 else 'items were'} checked ({scope_txt}) across {es['accounts']} {'account' if es['accounts'] == 1 else 'accounts'}, running {es['checks']} checks in total. "
          f"Of these, {t['PASS']} passed, {t['FAIL']} failed, {t['WARN']} raised a warning, {t['ERROR']} could not run and {t['INFO']} are informational notes.",
          "", f"**Overall verdict: {es['average']}/100 ({es['rating']}).** {es['headline']}", "",
          f"*How scoring works.* {SCORE_RULE} 85 and above is healthy, 70 to 84 is fair, 50 to 69 is poor and under 50 is critical.", "",
@@ -219,8 +219,10 @@ def detailed_markdown(d):
     if d["notes"]:
         o += ["", "### 5. Notes for information", ""]
         o += [f"- **{p['check']}**: " + "; ".join(x["detail"] for x in p["examples"] if x["detail"])[:400] for p in d["notes"]]
-    if d["blocked"]:
-        o += ["", "### 6. What could not be checked", ""]
+    o += ["", "### 6. What could not be checked", ""]
+    if not d["blocked"]:
+        o.append("Every check ran.")
+    else:
         o += [f"- **{p['check']}**: {p['items']} item(s). Usually a missing permission, an API limit or a timeout. "
               "Sign in with an account that can open the item, then run it again." for p in d["blocked"]]
     o += ["", "### 7. Accounts needing most attention", ""]

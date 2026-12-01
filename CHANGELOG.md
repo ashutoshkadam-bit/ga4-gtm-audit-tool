@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased (full consultant report, extra page checks, container export audit)
+- Scoring: warnings alone take off at most 40 points, so only failures can make an item Critical (a page with 22 warnings and no failures used to score 0). The detailed summary now says item or items correctly and always shows section 6.
 - New `gga/consultant.py`: a full consultant-style audit report modelled on a professional analytics audit write-up. It has key facts, a severity guide (P0, P1, P2 and a separate legal track), an executive summary with direct answers, scorecard and issue register, scope and limits, measurement architecture, dataLayer versus Tag Manager versus GA4, findings with Evidence, Why it matters, Fix, Owner and Effort, a roadmap, and appendices ending in a fix register with acceptance tests. Download it as print-ready HTML (save as PDF) or Markdown from Audit anything and Page audit. It also flags e-mail addresses in tracking URLs as P0.
 - New `gga/pagechecks.py`, run by every page audit: Consent Mode state (reads the `gcd` and `gcs` hit parameters), ads signals before consent,
   HSTS and CSP strength, CSP versus loaded hosts and vendor-list drift, server-information headers, IP lookup services, dataLayer quality
