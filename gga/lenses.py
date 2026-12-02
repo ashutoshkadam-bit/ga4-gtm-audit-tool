@@ -225,7 +225,16 @@ def find_email(text):
 
 
 GOOGLE_HOSTS = ("google-analytics.com", "googletagmanager.com", "doubleclick.net", "google.com", "googleadservices.com", "googlesyndication.com", "gstatic.com")
-SS_VENDORS = re.compile(r"stape\.(io|jp)|addingwell\.com|zaraz|tagging\.|\.analytics\.tags\.|sgtm|jentis|tracking-server", re.I)
+SS_VENDORS = re.compile(r"stape\.(io|jp)|addingwell\.com|zaraz|\.analytics\.tags\.|sgtm|jentis", re.I)  # strong: seen in a host or a path
+SS_HOST_ONLY = re.compile(r"(^|\.)tagging\.|tracking-server", re.I)  # weaker words: only counted when they are part of the host name
+
+
+def _site_root(host):
+    """The registrable domain, for example shop.example.co.uk -> example.co.uk, so a first-party check does not match every .co.uk site."""
+    parts = host.lower().split(".")
+    if len(parts) >= 3 and parts[-2] in ("co", "com", "org", "net", "gov", "ac") and len(parts[-1]) == 2:
+        return ".".join(parts[-3:])
+    return ".".join(parts[-2:])
 SS_HOST = re.compile(r"^(sgtm[\w-]*|ss|sst|gtm\d*|tags?|tagging|server|collect|metrics|data|events?|analytics|capig|ga|stats)$", re.I)
 LIB_JS = re.compile(r"\.js(\?|$)", re.I)
 ID_KEYS = re.compile(r"^(user_?id|userid|customer_?id|crm_?id|member_?id|account_?id|uid|visitor_?id|profile_?id|login_?state|logged_?in)$", re.I)
@@ -349,9 +358,9 @@ def server_side(pages):
             kind = ""
             if re.search(r"/g/collect|/j/collect|/gtag/js|/gtm\.js|/gtag/destination", path) and (r.get("third_party") is not None):
                 kind = "Google tag served or collected from a non-Google address"
-            elif SS_VENDORS.search(host) or SS_VENDORS.search(path):
+            elif SS_VENDORS.search(host) or SS_VENDORS.search(path) or SS_HOST_ONLY.search(host):
                 kind = "Tagging-server vendor or edge tagging"
-            elif SS_HOST.match(label) and (r.get("type") or "") in ("XHR", "Fetch", "Ping", "Image", "Other") and page_host and host != page_host and host.endswith(page_host.split(".", 1)[-1] if page_host.count(".") > 1 else page_host):
+            elif SS_HOST.match(label) and (r.get("type") or "") in ("XHR", "Fetch", "Ping", "Image", "Other") and page_host and host != page_host and _site_root(host) == _site_root(page_host):
                 kind = "Likely first-party tagging endpoint"
             elif "/capig" in path or ("/events/v1" in path and "facebook" not in host):
                 kind = "Meta Conversions API gateway"
@@ -506,7 +515,7 @@ def media(pages, evidence, containers):
     H(3, "Server-side and first-party tagging")
     if ss:
         T(["What was seen", "Host", "Example request"], [[k, h, _cut(u, 90)] for k, h, u in ss[:12]])
-        F.append(_finding("Server-side tagging signal", "PASS", f"{len(ss)} server-side or first-party tagging endpoint(s) seen: {', '.join(sorted({h for _k, h, _u in ss})[:4])}.", host))
+        F.append(_finding("Server-side tagging signal", "PASS", f"{len(ss)} server-side or first-party tagging endpoint(s) seen: {', '.join(sorted({h for _k, h, _u in ss})[:4])}. First one: {ss[0][0].lower()}, {_cut(ss[0][2], 80)}", host))
     else:
         P("No server-side or first-party tagging endpoint was seen, so events appear to go from the browser straight to each vendor. Ad blockers, browser tracking limits and consent "
           "choices can then remove conversions that a server container or the Conversions API would keep.")

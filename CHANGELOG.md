@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased (full consultant report, extra page checks, container export audit)
+- Server-side signal checked against real sites. The Zalando hit was real: it serves the Google tag from its own CDN (mosaic01.ztat.net/pnl/gtag/js), now stated with an example request in the finding. Weak words in a path (tagging, tracking-server) no longer count, and the first-party host check now compares the registrable domain, so any other .co.uk host no longer matches.
 - Page audit has the same start-of-page "Audit for" choice (Media team, CLM team, or none for full). Braze regional SDK hosts (for example sdk.fra-01.braze.eu) are now detected as a CLM platform, found by auditing nike.com and zalando.co.uk.
 
 - Audit anything now starts with an "Audit for" choice: Media team, CLM team, or nothing for the full audit. A team audit limits findings, shows that team view first and builds that team report; the old "Report for" selector at the bottom is gone.

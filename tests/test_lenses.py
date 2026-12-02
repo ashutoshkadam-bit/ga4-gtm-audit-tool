@@ -143,3 +143,25 @@ def test_filter_for_lens_keeps_team_areas_only():
 def test_braze_eu_sdk_host_detected():
     cap = dict(requests=[dict(url="https://sdk.fra-01.braze.eu/api/v3/data", host="sdk.fra-01.braze.eu", type="XHR", method="POST", third_party=True)], cookies=[], console=[])
     assert any(h["platform"] == "Braze" for h in lenses.clm_hits(cap))
+
+
+def _req(u, t="XHR"):
+    from urllib.parse import urlparse
+    return dict(url=u, host=urlparse(u).netloc, type=t, method="POST", third_party=True)
+
+
+def test_server_side_no_false_positive_on_other_domain_or_words_in_path():
+    cap = dict(requests=[_req("https://mosaic01.ztat.net/api/tracking-server-time"), _req("https://events.other.co.uk/x"), _req("https://img.cdn.net/tagging.js")], cookies=[], console=[])
+    assert lenses.server_side([dict(cap=cap, an=dict(page_host="www.zalando.co.uk"))]) == []
+
+
+def test_server_side_real_signals_still_found():
+    cap = dict(requests=[_req("https://metrics.shop.co.uk/collect"), _req("https://abc.stape.io/g/collect"), _req("https://tagging.example.com/x")], cookies=[], console=[])
+    kinds = {h for _k, h, _u in lenses.server_side([dict(cap=cap, an=dict(page_host="www.shop.co.uk"))])}
+    assert {"metrics.shop.co.uk", "abc.stape.io", "tagging.example.com"} <= kinds
+
+
+def test_google_tag_served_from_own_cdn_is_reported_as_such():
+    cap = dict(requests=[_req("https://mosaic01.ztat.net/pnl/gtag/js?id=G-ABC", "Script")], cookies=[], console=[])
+    out = lenses.server_side([dict(cap=cap, an=dict(page_host="www.zalando.co.uk"))])
+    assert out and out[0][0].startswith("Google tag served")
