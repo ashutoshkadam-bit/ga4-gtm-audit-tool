@@ -7,7 +7,7 @@ import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
 
-from gga import auth, platformapi, consultant, core, deck, fulldata, evidence, gtmjs, journey, lenses, log, pageanalysis, pagecapture, query, report, schedule, site, ui, workflow
+from gga import auth, eventscan, platformapi, consultant, core, deck, fulldata, evidence, gtmjs, journey, lenses, log, pageanalysis, pagecapture, query, report, schedule, site, ui, workflow
 
 S = st.session_state
 PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
@@ -190,6 +190,11 @@ def run_page(url, plan, auditor):
             status.write(f"This address is not allowed here: {e}.")
             return None
         an = pageanalysis.analyze(cap)
+        try:
+            status.write("Reading the page's scripts for events written into the code...")
+            an["static_events"] = eventscan.scan(cap)
+        except Exception as e:  # noqa: BLE001
+            log.exception("eventscan_failed", e)
         findings = pageanalysis.to_findings(cap, an)
         hits = an["hits"]
         import re
@@ -434,6 +439,7 @@ def show_page(p, key):
         failed = sum(1 for r in reqs if workflow.failure_cause(r))
         n_csp = len(cap.get("csp", [])) + sum(1 for r in reqs if (r.get("blocked_reason") or "").lower() == "csp")
         ga = {e.get("tid") for e in an["hits"]["ga4"] if e.get("tid")}
+        ui.static_events_block(an)
         ui.metrics([("Requests", len(reqs), "network calls"), ("Failed", failed, "by any cause"), ("CSP blocks", n_csp, "policy violations"),
                     ("Containers", len(p["containers"]), "Tag Manager"), ("GA4 IDs", len(ga), "receiving hits"),
                     ("dataLayer", len(cap.get("datalayer", [])), "pushes")], key=f"ask_kpi_{key}")

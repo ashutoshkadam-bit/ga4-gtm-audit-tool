@@ -6,7 +6,7 @@ import json
 import pandas as pd
 import streamlit as st
 
-from gga import auth, consultant, deck, fulldata, knowledge, lenses, log, pageanalysis, pagecapture, report, site, techdb, ui, workflow
+from gga import eventscan, auth, consultant, deck, fulldata, knowledge, lenses, log, pageanalysis, pagecapture, report, site, techdb, ui, workflow
 
 S = st.session_state
 WEB = auth.is_web()
@@ -72,6 +72,10 @@ with tab_run:
                                               user_agent=ui.browser_identity()[0] if like_me else "",
                                               accept_language=ui.browser_identity()[1] if like_me else "", attach_url=attach)
                     an = pageanalysis.analyze(cap)
+                    try:
+                        an["static_events"] = eventscan.scan(cap)
+                    except Exception as e:  # noqa: BLE001
+                        log.exception("eventscan_failed", e)
                     runs.append(dict(cap=cap, an=an, findings=pageanalysis.to_findings(cap, an) + workflow.extra_findings(cap, an)))
                     log.event("page_audit", host=an["page_host"], requests=len(cap["requests"]), seconds=cap.get("seconds"),
                               user=log.who(S.get("email", "")))
@@ -205,6 +209,7 @@ with t_tags:
                                     Phase=t["first_phase"], Loaded_by=t["loaded_by"], Before_consent="yes" if t["before_consent"] else "no",
                                     KB=round(t["bytes"] / 1024), Hosts=", ".join(t["hosts"])) for t in an["tags"]]),
                  width="stretch", hide_index=True)
+    ui.static_events_block(an)
     h = an["hits"]
     if h["gtm"] or h["gtag"]:
         st.markdown("**Tag Manager containers and Google tags**")

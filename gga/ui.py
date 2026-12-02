@@ -295,6 +295,20 @@ def browser_identity():
         return "", ""
 
 
+def static_events_block(an):
+    """The event names written into the page's own scripts (see eventscan), including ones that only fire after a click."""
+    se = (an or {}).get("static_events")
+    if not se:
+        return
+    import pandas as pd
+    with st.expander(f"Events written into the page's code ({len(se['events'])} found in {se['scanned']} scripts)"):
+        st.caption("Read from the scripts the page loaded, so it includes events that only fire after a click, a form submit or a purchase. " + " ".join(se["notes"]))
+        if se["events"]:
+            st.dataframe(pd.DataFrame(se["events"], columns=["Platform", "Event", "Times", "Found in"]), width="stretch", hide_index=True)
+        else:
+            st.info("No event names written as plain text were found in these scripts.")
+
+
 def render_blocks(blocks):
     """Shows report blocks (headings, paragraphs, lists, tables) on screen, for the Media and CLM team views."""
     import pandas as pd

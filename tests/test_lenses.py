@@ -235,3 +235,19 @@ def test_meta_events_manager_export_ignores_total_row_and_names_meta():
     csv_text = "Event name,Connection method,Count,Deduplicated\nPurchase,Browser,1200,\nPurchase,Server,1100,\nPageView,Browser,50000,\nLead,Server,40,\nTotal,,52340,"
     r = evidence.analyze_platform_csv(csv_text.encode(), "events-manager.csv")
     assert r["platform"] == "Meta" and r["both"] == ["Purchase"] and r["server_only"] == ["Lead"] and "unknown" not in r["by_source"]
+
+
+def test_event_scan_lists_events_written_in_page_scripts():
+    from gga import eventscan
+    js = b"gtag('event','add_to_cart',{});dataLayer.push({event:'form_submit'});fbq('trackCustom','Lead');dataLayer.push({event:'gtm.js'})"
+    cap = dict(requests=[dict(url="https://shop.com/app.js", host="shop.com", type="Script", third_party=False),
+                         dict(url="https://www.googletagmanager.com/gtag/js?id=G-1", host="www.googletagmanager.com", type="Script", third_party=True),
+                         dict(url="https://shop.com/logo.png", host="shop.com", type="Image")])
+    calls = []
+
+    def fake(u, limit=0):
+        calls.append(u)
+        return 200, u, js, ""
+    r = eventscan.scan(cap, fetch=fake)
+    assert calls == ["https://shop.com/app.js"]  # vendor library files and images are not read
+    assert {(p, e) for p, e, _n, _f in r["events"]} == {("GA4 / gtag", "add_to_cart"), ("dataLayer", "form_submit"), ("Meta Pixel", "Lead")}
