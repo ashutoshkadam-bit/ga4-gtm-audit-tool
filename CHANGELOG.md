@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased (full consultant report, extra page checks, container export audit)
+- Redesigned after reading the Stripe, Linear and other design systems in VoltAgent/awesome-design-md: deep navy ink, electric indigo for action, cool near-white canvas with a soft gradient mesh at the top, blue-tinted shadows, pill buttons, Inter with tabular figures, light display headlines. Fixed the overlapping step labels on the home card (their container collapsed to 12 px) and long checkbox labels that were cut off with an ellipsis; no text is clipped on any page.
 - Server-side events can now be read live from Meta: enter a pixel ID and your own access token under Add evidence and the tool reads the last 7 days from the Graph API (browser vs server counts per event) plus event match quality and server coverage from the Dataset Quality API. The token travels in a header and is never saved or logged.
 - Pages behind a sign-in: upload a saved login session (Playwright storage state or a cookie export) and the journey recorder uses it, so no password is ever typed into the tool. Checked in a real browser against a cookie echo.
 - Platform exports from the Google Ads UI (title and date lines above the table, tab separated, UTF-16, thousands separators, total rows, "--" values) and Meta Events Manager (total rows) are now read correctly. This was found by testing realistic layouts, which all failed before.

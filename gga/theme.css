@@ -1,30 +1,35 @@
 /* GA4 & GTM Audit design system.
-   Direction: a calm, data-dense engineering tool. Slate neutrals, one blue for action, amber and red only for risk, green only for "good".
+   Direction: financial-grade analytics. Built from the Stripe design language documented in VoltAgent/awesome-design-md (deep navy ink, electric indigo for action,
+   cool near-white canvas, hairline borders, blue-tinted shadows, tabular numerals, soft atmospheric gradient at the top of the page), with Linear-style precision
+   in dense tables. Ruby, amber and green carry meaning only (fail, warn, good).
    Rules followed (ui-ux-pro-max): 4.5:1 text contrast, visible focus rings, 150-250 ms transitions, reduced motion respected,
    44 px tap targets, 4/8 spacing rhythm, semantic tokens only (no raw colours in components), SVG not emoji for icons. */
-@import url('https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600&family=Fira+Sans:wght@400;500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap');
 
 :root {
   /* colour tokens */
-  --c-bg:#F8FAFC; --c-surface:#FFFFFF; --c-sunken:#F1F5F9; --c-ink:#0F172A; --c-body:#334155; --c-mute:#64748B;
-  --c-line:#D9E2EC; --c-line-strong:#B8C4D4;
-  --c-primary:#1E40AF; --c-primary-hover:#1B378F; --c-primary-soft:#EAF0FF; --c-ring:rgba(30,64,175,.38);
-  --c-bad:#B91C1C; --c-bad-bar:#DC2626; --c-warn:#92400E; --c-warn-bar:#D97706; --c-good:#166534; --c-good-bar:#16A34A; --c-info-bar:#94A3B8;
+  --c-bg:#F6F9FC; --c-surface:#FFFFFF; --c-sunken:#EEF3F8; --c-ink:#0D253D; --c-body:#273951; --c-mute:#5B6B82;
+  --c-line:#E3E8EE; --c-line-strong:#C6D2E0;
+  --c-primary:#533AFD; --c-primary-hover:#4434D4; --c-primary-press:#2E2B8C; --c-primary-soft:#EEEDFF; --c-ring:rgba(83,58,253,.32);
+  --c-bad:#C41E52; --c-bad-bar:#EA2261; --c-warn:#8A5A1F; --c-warn-bar:#D98B2B; --c-good:#0E7A3D; --c-good-bar:#15A24F; --c-info-bar:#A5B4C8;
   /* shape, space, motion tokens */
-  --r-sm:6px; --r-md:8px; --r-lg:12px;
+  --r-sm:6px; --r-md:8px; --r-lg:12px; --r-pill:999px;
   --sp-1:4px; --sp-2:8px; --sp-3:12px; --sp-4:16px; --sp-6:24px; --sp-8:32px;
   --t-fast:150ms ease; --t-med:220ms ease;
-  --shadow-1:0 1px 2px rgba(15,23,42,.05); --shadow-2:0 4px 16px rgba(15,23,42,.07);
-  --f-sans:'Fira Sans',system-ui,-apple-system,'Segoe UI',sans-serif; --f-mono:'Fira Code',ui-monospace,SFMono-Regular,Menlo,monospace;
+  --shadow-1:0 1px 3px rgba(0,55,112,.08); --shadow-2:0 8px 24px rgba(0,55,112,.08), 0 2px 6px rgba(0,55,112,.04);
+  --f-sans:'Inter','Segoe UI',system-ui,-apple-system,sans-serif; --f-mono:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,monospace;
 }
 
 /* ---------------------------------------------------------------- base */
 .stApp, .stMarkdown, p, label, input, textarea, button, li { font-family:var(--f-sans); }
 code, pre, .gga-mono, .gga-eyebrow, .gga-ver { font-family:var(--f-mono); }
-.stApp { background:var(--c-bg); color:var(--c-body); }
+.stApp { color:var(--c-body); font-feature-settings:'cv11','ss01'; background-color:var(--c-bg);
+  background-image:radial-gradient(520px 260px at 12% -40px, rgba(83,58,253,.13), transparent 70%), radial-gradient(460px 240px at 52% -60px, rgba(249,107,238,.10), transparent 70%), radial-gradient(520px 260px at 92% -40px, rgba(255,160,90,.12), transparent 70%);
+  background-repeat:no-repeat; background-size:100% 420px; }
 :root, .stApp { color-scheme:light; }
 .block-container { max-width:1120px; padding-top:4.4rem; padding-bottom:4rem; }
 h1,h2,h3,h4 { color:var(--c-ink); letter-spacing:-0.02em; font-weight:600; }
+strong, b { color:var(--c-ink); }
 h2 { font-size:1.4rem; } h3 { font-size:1.1rem; margin-top:1.2rem; }
 p, li { line-height:1.6; }
 a { color:var(--c-primary); text-underline-offset:2px; }
@@ -58,12 +63,12 @@ div[data-testid="stStatus"] { border-radius:var(--r-md); border-color:var(--c-li
 div[data-testid="stProgress"] > div > div > div { background:var(--c-primary); }
 
 /* ---------------------------------------------------------------- buttons */
-button[kind="primary"], button[kind="primaryFormSubmit"] { background:var(--c-primary); border:1px solid var(--c-primary); color:#fff; font-weight:600; border-radius:var(--r-md);
+button[kind="primary"], button[kind="primaryFormSubmit"] { background:var(--c-primary); border:1px solid var(--c-primary); color:#fff; font-weight:500; border-radius:var(--r-pill); padding:0 20px;
   min-height:44px; cursor:pointer; transition:background var(--t-fast), box-shadow var(--t-fast); box-shadow:var(--shadow-1); }
 button[kind="primary"]:hover, button[kind="primaryFormSubmit"]:hover { background:var(--c-primary-hover); border-color:var(--c-primary-hover); box-shadow:var(--shadow-2); }
 button[kind="primary"] p, button[kind="primaryFormSubmit"] p { color:#fff; }
 button[kind="primary"]:disabled { background:var(--c-line); border-color:var(--c-line); color:var(--c-mute); box-shadow:none; cursor:not-allowed; }
-button[kind="secondary"], div[data-testid="stDownloadButton"] button { border-radius:var(--r-md); font-weight:500; min-height:44px; background:var(--c-surface); color:var(--c-ink);
+button[kind="secondary"], div[data-testid="stDownloadButton"] button { border-radius:var(--r-pill); font-weight:500; min-height:44px; background:var(--c-surface); color:var(--c-ink);
   border:1px solid var(--c-line-strong); cursor:pointer; transition:border-color var(--t-fast), background var(--t-fast); }
 button[kind="secondary"]:hover, div[data-testid="stDownloadButton"] button:hover { border-color:var(--c-primary); background:var(--c-primary-soft); color:var(--c-primary); }
 
@@ -89,11 +94,11 @@ div[data-testid="stSegmentedControl"] button[aria-checked="true"], div[data-test
 
 /* ---------------------------------------------------------------- page header and sections */
 .gga-page { display:flex; flex-direction:column; gap:var(--sp-1); padding:var(--sp-1) 0 var(--sp-4); margin-bottom:var(--sp-3); border-bottom:1px solid var(--c-line); }
-.gga-page h1 { font-size:1.65rem; margin:0; padding:0; line-height:1.2; }
+.gga-page h1 { font-size:1.75rem; font-weight:400; letter-spacing:-0.03em; margin:0; padding:0; line-height:1.2; }
 .gga-eyebrow { font-size:.7rem; font-weight:500; letter-spacing:.08em; text-transform:uppercase; color:var(--c-primary); margin-bottom:var(--sp-1); }
 .gga-sub { color:var(--c-mute); font-size:.95rem; margin:0; max-width:62rem; line-height:1.55; }
 .gga-pill { display:inline-block; padding:2px 10px; border-radius:999px; font-size:.75rem; font-weight:500; background:var(--c-sunken); border:1px solid var(--c-line); color:var(--c-body); }
-div[data-testid="stMarkdownContainer"] h2 { font-size:1.15rem; margin:var(--sp-6) 0 var(--sp-2); padding-left:var(--sp-3); border-left:3px solid var(--c-primary); line-height:1.3; }
+div[data-testid="stMarkdownContainer"] h2 { font-size:1.15rem; font-weight:600; margin:var(--sp-6) 0 var(--sp-2); padding-left:var(--sp-3); border-left:3px solid var(--c-primary); line-height:1.3; }
 div[data-testid="stMarkdownContainer"] h3 { font-size:1.02rem; margin:var(--sp-4) 0 var(--sp-1); }
 .gga-ask h2, .gga-hero h2, .gga-page h1 { border-left:0 !important; padding-left:0 !important; }
 
@@ -109,10 +114,11 @@ div[data-testid="stMarkdownContainer"] h3 { font-size:1.02rem; margin:var(--sp-4
 /* ---------------------------------------------------------------- the home composer: one card, three steps */
 .st-key-composer { padding:var(--sp-6) var(--sp-6) var(--sp-4); border-radius:var(--r-lg); border:1px solid var(--c-line); background:var(--c-surface); box-shadow:var(--shadow-2); }
 .st-key-composer > div[data-testid="stVerticalBlock"] { gap:var(--sp-3); }
-.gga-ask h2 { margin:0 0 var(--sp-1); font-size:1.9rem; letter-spacing:-0.03em; line-height:1.15; }
-div[data-testid="stMarkdownContainer"] .gga-ask h2 { font-size:1.9rem; margin:0 0 var(--sp-1); }
-.gga-step { display:flex; align-items:center; gap:var(--sp-2); font-size:.78rem; font-weight:600; color:var(--c-ink); text-transform:uppercase; letter-spacing:.05em; margin-top:var(--sp-2); }
-.gga-step i { font-style:normal; font-family:var(--f-mono); width:20px; height:20px; border-radius:50%; background:var(--c-primary); color:#fff; display:inline-flex; align-items:center; justify-content:center; font-size:.7rem; letter-spacing:0; }
+.gga-ask h2 { margin:0 0 var(--sp-2); font-size:2.1rem; font-weight:300; letter-spacing:-0.035em; line-height:1.12; }
+div[data-testid="stMarkdownContainer"] .gga-ask h2 { font-size:2.1rem; font-weight:300; margin:0 0 var(--sp-2); }
+[data-testid="stElementContainer"]:has(.gga-step) { min-height:28px; height:auto !important; padding-top:var(--sp-2); }
+.gga-step { display:flex; align-items:center; gap:var(--sp-2); font-size:.78rem; font-weight:600; color:var(--c-ink); text-transform:uppercase; letter-spacing:.05em; margin:0; line-height:20px; }
+.gga-step i { font-style:normal; font-family:var(--f-mono); width:20px; height:20px; flex:none; border-radius:50%; background:var(--c-primary); color:#fff; display:inline-flex; align-items:center; justify-content:center; font-size:.7rem; letter-spacing:0; }
 div[data-testid="stMarkdownContainer"] p.gga-hint, .gga-hint { color:var(--c-mute); font-size:.85rem; margin:0; }
 .gga-trust { margin-bottom:var(--sp-4); display:flex; flex-wrap:wrap; gap:var(--sp-2) var(--sp-6); color:var(--c-mute); font-size:.82rem; padding-top:var(--sp-3); border-top:1px solid var(--c-line); }
 .gga-trust b { color:var(--c-ink); font-weight:600; }
@@ -151,3 +157,8 @@ div[data-testid="stDataFrame"] { font-variant-numeric:tabular-nums; }
 
 /* ---------------------------------------------------------------- motion preference */
 @media (prefers-reduced-motion:reduce) { *, *::before, *::after { transition-duration:.01ms !important; animation-duration:.01ms !important; scroll-behavior:auto !important; } }
+
+/* nothing is ever cut off: long labels wrap instead of ending in an ellipsis */
+div[data-testid="stCheckbox"] label, div[data-testid="stCheckbox"] label p, div[data-testid="stWidgetLabel"] p, div[data-testid="stRadio"] label p,
+div[data-testid="stSelectbox"] label p, div[data-testid="stNumberInput"] label p { white-space:normal !important; overflow:visible !important; text-overflow:clip !important; }
+div[data-testid="stCheckbox"] label { align-items:flex-start; }

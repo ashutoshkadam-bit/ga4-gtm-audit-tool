@@ -36,8 +36,8 @@ with composer:
     if not HAS_RESULT:
         st.markdown("""<div class="gga-ask"><div class="gga-eyebrow">Audit anything</div>
 <h2>What do you want to audit today?</h2>
-<div class="gga-sub">A website, a Tag Manager container, a GA4 property or whole accounts. You get one structured report, from the page down to every tag, hit and error.</div></div>
-<div class="gga-step"><i>1</i>What to audit</div>""", unsafe_allow_html=True)
+<div class="gga-sub">A website, a Tag Manager container, a GA4 property or whole accounts. You get one structured report, from the page down to every tag, hit and error.</div></div>""", unsafe_allow_html=True)
+        st.markdown('<div class="gga-step"><i>1</i>What to audit</div>', unsafe_allow_html=True)
     # the search bar
     with st.form("ask_form", border=False):
         c1, c2 = st.columns([6, 1], vertical_alignment="bottom")
