@@ -159,7 +159,7 @@ MEDIA_EVENTS = ["page_view", "view_item", "search", "add_to_cart", "begin_checko
 # ------------------------------------------------------------------------------------------------ CLM platforms
 # name, category, url pattern, cookie / storage name pattern
 CLM = [
-    ("Braze", "Engagement (push, email, in-app)", r"js\.appboycdn\.com|braze\.com/api|sdk\.iad-\d+\.braze|appboy\.com", r"^ab\.storage|^appboy"),
+    ("Braze", "Engagement (push, email, in-app)", r"js\.appboycdn\.com|braze\.com/api|sdk\.[a-z]+-\d+\.braze|\.braze\.(?:com|eu)/api|braze-sdk|appboy\.com", r"^ab\.storage|^appboy"),
     ("MoEngage", "Engagement (push, email, in-app)", r"moengage\.com|moe-sdk", r"^moe_|^MOE_"),
     ("CleverTap", "Engagement (push, email, in-app)", r"clevertap-prod\.com|wzrkt\.com|clevertap\.com", r"^WZRK|^clevertap"),
     ("WebEngage", "Engagement (push, email, in-app)", r"webengage\.com|widgets\.in\.webengage|cdn\.webengage", r"^_we_|^webengage"),

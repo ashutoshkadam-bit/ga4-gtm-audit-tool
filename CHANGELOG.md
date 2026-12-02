@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased (full consultant report, extra page checks, container export audit)
+- Page audit has the same start-of-page "Audit for" choice (Media team, CLM team, or none for full). Braze regional SDK hosts (for example sdk.fra-01.braze.eu) are now detected as a CLM platform, found by auditing nike.com and zalando.co.uk.
 
 - Audit anything now starts with an "Audit for" choice: Media team, CLM team, or nothing for the full audit. A team audit limits findings, shows that team view first and builds that team report; the old "Report for" selector at the bottom is gone.
 - Removed the remaining limits on the team views. The tool can now record a journey itself: write steps (open, click, type, press, wait, scroll, accept cookies) in Add evidence and a real browser runs them and saves a HAR recording (new `gga/journey.py`; test values only, addresses are checked against private networks). Recordings get a quality report (stages reached and missing, request bodies, cookies). Server-side Tag Manager container exports are now read: clients, tags, and settings checked against the public Stape Meta Conversions API template (test ID left on, access token typed into the tag, optimistic scenario, consent ignored, no trigger). The ad platform report reader now accepts long and wide layouts (one column per source), Google Ads and other platforms' tables, and works columns out from values when headers are unusual. Page counts for recordings use the browser's own document marker so iframes are not counted as pages.

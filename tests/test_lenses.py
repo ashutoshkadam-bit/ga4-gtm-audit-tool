@@ -138,3 +138,8 @@ def test_filter_for_lens_keeps_team_areas_only():
     assert len(consultant.filter_for_lens(fs, "full")) == 2
     assert len(consultant.filter_for_lens(fs, "media")) <= 2
     assert all(consultant._meta(f["check"])[0] in lenses.LENS_AREAS["media"] for f in consultant.filter_for_lens(fs, "media"))
+
+
+def test_braze_eu_sdk_host_detected():
+    cap = dict(requests=[dict(url="https://sdk.fra-01.braze.eu/api/v3/data", host="sdk.fra-01.braze.eu", type="XHR", method="POST", third_party=True)], cookies=[], console=[])
+    assert any(h["platform"] == "Braze" for h in lenses.clm_hits(cap))

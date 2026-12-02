@@ -53,8 +53,12 @@ with tab_run:
     attach = "" if WEB else st.text_input("Use my own Chrome (optional)", key="pa_attach", placeholder="http://localhost:9222",
                                           help="Advanced, this computer only. Start Chrome once with:  chrome.exe --remote-debugging-port=9222 --user-data-dir=C:/gga-chrome  then enter http://localhost:9222. "
                            "The audit then opens a tab in your own Chrome (your real address, cookies and fingerprint) so sites see an ordinary visit. Log in or pass any check there first if a site asks.")
+    focus = st.segmented_control("Audit for", ["media", "clm"], format_func=lambda k: lenses.LENSES[k], key="pa_focus", default=None,
+                                 help="Pick a team to get that team's view and report. Pick nothing for the full audit.")
+    st.caption("Nothing selected runs the full audit." if not focus else f"{lenses.LENSES[focus]} audit: that team's view comes first and the report is built for it.")
     save_hist = st.checkbox("Save results to history", True, help="Lets you compare this page with later audits on the History page.")
     if st.button("Run page audit", type="primary", disabled=not urls_text.strip()):
+        S["pa_run_lens"] = focus or "full"
         urls = [u for u in urls_text.splitlines() if u.strip()][:5]
         runs, limited, skipped = [], [], []
         for u in urls:
@@ -338,11 +342,16 @@ with t_find:
 
 with t_team:
     _pg = [dict(url=cap.get("final_url", ""), cap=cap, an=an)]
-    _m, _c = st.tabs(["Media team", "CLM team"])
-    with _m:
-        ui.render_blocks(lenses.analyze("media", _pg, None, {})["sections"][0][1])
-    with _c:
-        ui.render_blocks(lenses.analyze("clm", _pg, None, {})["sections"][0][1])
+    RUN_LENS = S.get("pa_run_lens", "full")
+    if RUN_LENS == "full":
+        _m, _c = st.tabs(["Media team", "CLM team"])
+        with _m:
+            ui.render_blocks(lenses.analyze("media", _pg, None, {})["sections"][0][1])
+        with _c:
+            ui.render_blocks(lenses.analyze("clm", _pg, None, {})["sections"][0][1])
+    else:
+        st.info(f"This audit was run for the {lenses.LENSES[RUN_LENS]}.")
+        ui.render_blocks(lenses.analyze(RUN_LENS, _pg, None, {})["sections"][0][1])
 
 with t_dl:
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M")
@@ -356,8 +365,7 @@ with t_dl:
                        f"page-audit-{host}-{stamp}.html", "text/html")
     d4.download_button("Network log (.csv)", ndf.to_csv(index=False).encode("utf-8-sig"), f"network-{host}-{stamp}.csv", "text/csv")
     st.markdown("**Complete report**: executive summary, every page detail and every check, issue register, evidence, fixes, roadmap and acceptance tests.")
-    lens = st.segmented_control("Report for", list(lenses.LENSES), format_func=lenses.LENSES.get, default="full", key="pa_lens",
-                                help="Full audit covers everything. Media and CLM keep the checks each team needs and add that team's view.") or "full"
+    lens = S.get("pa_run_lens", "full")
     if st.button(f"Build the {lenses.LENSES[lens].lower()} report files", key=f"pa_build_{lens}", type="primary", icon=":material/description:"):
         with st.spinner("Building the PDF, HTML, Markdown, PowerPoint and Excel files..."):
             _pg = [dict(url=cap.get("final_url", ""), cap=cap, an=an)]
