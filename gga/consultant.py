@@ -218,6 +218,12 @@ knowledge.GUIDES.setdefault("Personal data in tracking URLs", dict(
     source=("Analytics Help: Best practices to avoid sending PII", knowledge.GA + "6366369")))
 
 
+def filter_for_lens(findings, lens):
+    """Findings that matter to one team (media or clm). Any other value keeps everything."""
+    keep = lenses.LENS_AREAS.get(lens)
+    return [f for f in findings if _meta(f["check"])[0] in keep] if keep else list(findings)
+
+
 def issues(findings):
     """One issue per check, with severity, area, owner, effort, evidence and ids. Worst first."""
     groups = collections.OrderedDict()

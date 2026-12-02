@@ -40,6 +40,12 @@ with st.form("ask_form", border=False):
     q = c1.text_input("What do you want to audit?", key="ask_q", label_visibility="collapsed",
                       placeholder="e.g. audit https://www.example.com fully: containers, dataLayer, GA4, CSP blocks and network errors")
     go = c2.form_submit_button("Audit", type="primary", width="stretch")
+focus = st.segmented_control("Audit for", ["media", "clm"], format_func=lambda k: lenses.LENSES[k], key="ask_focus", default=None,
+                             help="Pick a team to audit specifically for what that team needs: Media (ad pixels, conversion events, click IDs, consent, server-side) or CLM "
+                                  "(identity, lifecycle events, e-mail, push and CRM tools). Pick nothing for the full audit.")
+st.caption("Nothing selected runs the full audit." if not focus else
+           ("Media team audit: ad platforms, conversion events, click IDs, consent and server-side tracking." if focus == "media" else
+            "CLM team audit: identity, lifecycle events, CRM, e-mail and push tools, consent and channels."))
 if not HAS_RESULT:
     st.caption("Try one:")
     cols = st.columns(len(query.EXAMPLES))
@@ -313,6 +319,9 @@ def gather_evidence(plan):
 
 if go:
     plan = query.parse(S.get("ask_q", ""))
+    plan["lens"] = focus or "full"
+    if focus:
+        plan["lines"].insert(0, f"Focus: audit specifically for the {lenses.LENSES[focus]}. Findings, views and the report are limited to what that team needs.")
     ev_in, ev_notes = gather_evidence(plan)
     if ev_in and plan["empty"]:
         plan["empty"] = False
@@ -324,6 +333,7 @@ if go:
         S["ask_result"] = run_plan(plan)
         r = S["ask_result"]
         r["evidence"] = ev_in
+        r["lens"] = plan["lens"]
         r["notes"] += ev_notes
         if save_hist:
             for p in r["pages"]:
@@ -338,12 +348,39 @@ R = S.get("ask_result")
 if not R:
     st.stop()
 plan = R["plan"]
+LENS = R.get("lens", "full")
+EV = R.get("evidence")
+
+
+def lf(findings):
+    """Findings for the selected team (all of them for the full audit)."""
+    return consultant.filter_for_lens(findings, LENS)
+
+
+def team_inputs():
+    pages_ = [dict(url=p["url"], cap=p["cap"], an=p["an"]) for p in R["pages"] if p.get("cap")]
+    pages_ += [dict(url=h["cap"]["final_url"], cap=h["cap"], an=h["an"], visited=h["pages"]) for h in (EV or {}).get("har") or []]
+    conts_ = {}
+    for p in R["pages"]:
+        conts_.update(p["containers"])
+    if EV and EV.get("gtm"):
+        conts_.update(EV["gtm"]["containers"])
+    return pages_, conts_
+
+
 with st.container(border=True):
     st.markdown("**What I understood**")
     for line in plan["lines"]:
         st.markdown(f"- {line}")
 for n in R["notes"]:
     ui.notice("Note", n, "info")
+if LENS != "full":
+    _tp, _tc = team_inputs()
+    ui.section("focus", "00", f"{lenses.LENSES[LENS]} view", "This audit was run for one team. The view below comes first, then the supporting detail.")
+    for _title, _blocks in lenses.analyze(LENS, _tp, EV, _tc)["sections"]:
+        ui.render_blocks(_blocks)
+    if LENS == "media":
+        st.caption("Server-side events cannot be seen from a browser. Add an ad platform event report in Add evidence to include them.")
 
 
 def downloads(prefix, root, findings, cap=None, key=""):
@@ -374,9 +411,13 @@ def show_page(p, key):
                     ("dataLayer", len(cap.get("datalayer", [])), "pushes")], key=f"ask_kpi_{key}")
     ui.toc([("overview", "Overview"), ("summary", "Summary"), ("report", "Structured report"), ("downloads", "Downloads")])
     ui.section("summary", "02", "Summary", "Plain-language verdict, what to fix first, and every problem explained.")
-    ui.summary_block(F, (an or {}).get("page_host", "Page audit"), f"ask_page_{key}")
+    ui.summary_block(lf(F), (an or {}).get("page_host", "Page audit"), f"ask_page_{key}")
     ui.section("report", "03", "Structured report", "From the page down to every container, tag, variable, request and error. Search inside it.")
-    components.html(workflow.to_html(root, dict(when=R["when"])).decode("utf-8"), height=900, scrolling=True)
+    if LENS == "full":
+        components.html(workflow.to_html(root, dict(when=R["when"])).decode("utf-8"), height=900, scrolling=True)
+    else:
+        with st.expander("Technical detail: the full structured report for this page"):
+            components.html(workflow.to_html(root, dict(when=R["when"])).decode("utf-8"), height=900, scrolling=True)
     ui.section("downloads", "04", "Downloads", "Take the report with you.")
     downloads(f"audit-{(an or {}).get('page_host', 'containers')}", root, F, cap, key)
 
@@ -440,7 +481,6 @@ def full_report(F, key, cap=None, an=None, conts=None, ev=None, url="", more=Non
                 col.download_button(f"Download {label}", data, fname, mime, key=f"fr_{label}_{key}_{lens}")
 
 
-EV = R.get("evidence")
 if EV:
     ui.section("evidence", "00", "Evidence you added", "Sitemap, exports, events and app files read for this audit.")
     if EV.get("sitemap"):
@@ -493,7 +533,7 @@ if R["ga4"]:
     if g["missing"]:
         ui.notice("Not found in your account", "These GA4 IDs are not in any property your Google account can open: " + ", ".join(g["missing"]), "warn")
     if g["findings"]:
-        ui.summary_block(g["findings"], "GA4 property audit", "ask_ga4")
+        ui.summary_block(lf(g["findings"]), "GA4 property audit", "ask_ga4")
         st.dataframe(pd.DataFrame(g["findings"])[["account", "entity", "check", "status", "detail"]], width="stretch", hide_index=True)
 
 if R["account"]:
@@ -519,14 +559,8 @@ if R["account"]:
 
 # ------------------------------------------------------------------------------------------------ the one final download
 # ------------------------------------------------------------------------------------------------ team views
-if R["pages"] or EV:
-    _pages = [dict(url=p["url"], cap=p["cap"], an=p["an"]) for p in R["pages"] if p.get("cap")]
-    _pages += [dict(url=h["cap"]["final_url"], cap=h["cap"], an=h["an"], visited=h["pages"]) for h in (EV or {}).get("har") or []]
-    _conts = {}
-    for p in R["pages"]:
-        _conts.update(p["containers"])
-    if EV and EV.get("gtm"):
-        _conts.update(EV["gtm"]["containers"])
+if LENS == "full" and (R["pages"] or EV):
+    _pages, _conts = team_inputs()
     if _pages or (EV and (EV.get("events") or EV.get("apk") or EV.get("platform"))):
         ui.section("teams", "98", "Team views", "What the media team and the CLM team need, read from the same audit.")
         _t1, _t2 = st.tabs(["Media team", "CLM team"])
@@ -536,8 +570,9 @@ if R["pages"] or EV:
         with _t2:
             ui.render_blocks(lenses.analyze("clm", _pages, EV, _conts)["sections"][0][1])
 
-ui.section("complete", "99", "Download the complete report", "One file from start to end: summary, every finding, every page, export, events file and app, "
-           "the full outline, all checks including passed ones, and the fix plan.")
+ui.section("complete", "99", "Download the complete report" if LENS == "full" else f"Download the {lenses.LENSES[LENS]} report",
+           "One file from start to end: summary, every finding, every page, export, events file and app, the full outline, all checks including passed ones, and the fix plan."
+           if LENS == "full" else "The report for this team: its findings, its view, the evidence behind them and the fix plan, in PDF, HTML, Markdown, PowerPoint and Excel.")
 allF, allC, pg = [], {}, []
 for p in R["pages"]:
     allF += p["findings"]
@@ -562,8 +597,6 @@ if R["account"]:
     more["account"] = R["account"]["findings"]
 first = R["pages"][0] if R["pages"] else None
 if allF or pg or (EV and EV.get("platform")):
-    LENS = st.segmented_control("Report for", list(lenses.LENSES), format_func=lenses.LENSES.get, default="full", key="ask_lens",
-                                help="Full audit covers everything. Media and CLM keep the checks each team needs and add that team's view.") or "full"
     full_report(allF, "all", first["cap"] if first else None, first["an"] if first else None, allC, EV, first["url"] if first else "", more, LENS)
 else:
     st.caption("Nothing to put in a report yet.")

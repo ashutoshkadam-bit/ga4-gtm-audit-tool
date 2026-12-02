@@ -130,3 +130,11 @@ def test_har_quality_and_journey_steps():
     assert h["quality"]["stages"] and "Recording coverage" in {f["check"] for f in h["findings"]}
     steps, notes = journey.parse_steps("open https://x.com\naccept cookies\nclick Add to cart\ntype css=#q = shoes\nwait 99\nbogus line")
     assert [s[0] for s in steps] == ["open", "accept", "click", "type", "wait"] and steps[-1][1] == 20 and notes
+
+
+def test_filter_for_lens_keeps_team_areas_only():
+    from gga import consultant
+    fs = [dict(check="media_pixels_missing", status="FAIL"), dict(check="zzz_unknown", status="FAIL")]
+    assert len(consultant.filter_for_lens(fs, "full")) == 2
+    assert len(consultant.filter_for_lens(fs, "media")) <= 2
+    assert all(consultant._meta(f["check"])[0] in lenses.LENS_AREAS["media"] for f in consultant.filter_for_lens(fs, "media"))
