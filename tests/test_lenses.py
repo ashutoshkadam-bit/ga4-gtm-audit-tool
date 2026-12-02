@@ -91,3 +91,42 @@ def test_platform_export_shows_server_side_gap_and_journey_pick():
     chosen, note, missing = evidence.pick_journey(urls)
     assert "https://x.com/cart" in chosen and "Search" in missing and "HAR" in note
     assert lenses.find_email("name=hero@2x.webp") is None and lenses.find_email("e=a@b.com")
+
+
+def test_server_container_export_flags_meta_tag_settings():
+    from gga import evidence
+    exp = dict(containerVersion=dict(container=dict(publicId="GTM-SRV", name="Server", usageContext=["SERVER"]),
+                                     client=[dict(name="GA4", type="gaaw_client", clientId="1")],
+                                     tag=[dict(name="Meta CAPI", type="cvt_abc", firingTriggerId=["2"], tagId="1", parameter=[
+                                         dict(type="TEMPLATE", key="pixelId", value="123"), dict(type="TEMPLATE", key="accessToken", value="EAAB" + "x" * 40),
+                                         dict(type="TEMPLATE", key="testId", value="TEST123"), dict(type="TEMPLATE", key="useOptimisticScenario", value="true")]),
+                                          dict(name="No trigger", type="sgtmgaaw", tagId="2", parameter=[])],
+                                     trigger=[dict(name="All", type="ALWAYS", triggerId="2")], variable=[]))
+    f, cont = evidence.export_container(json.dumps(exp), "server.json")
+    c = {x["check"]: x for x in f}
+    assert cont["server"]["meta_tags"] == 1 and cont["server"]["clients"] == ["gaaw_client"]
+    for k in ("Meta test event code left on", "Access token stored in the container", "Meta optimistic scenario", "Meta server tag ignores consent", "Server tags with no trigger"):
+        assert c[k]["status"] == "WARN", k
+    la = lenses.analyze("media", [], {}, {"GTM-SRV": cont})
+    assert "Server containers read" in "\n".join(str(b) for b in la["sections"][0][1])
+
+
+def test_platform_reader_handles_other_layouts():
+    from gga import evidence
+    wide = "Event,Browser events,Server events,Deduplication rate\nPurchase,100,90,85%\nLead,50,0,0%\n"
+    r = evidence.analyze_platform_csv(wide.encode(), "meta.csv")
+    assert r["by_source"]["server"] == 90 and "Lead" in r["browser_only"]
+    google = "Conversion action,Conversion source,All conv.\nPurchase,Website,12\nPurchase,Import,4\n"
+    g = evidence.analyze_platform_csv(google.encode(), "google-ads.csv")
+    assert g["platform"] == "Google Ads" and g["by_source"]["server"] == 4
+    odd = "Thing;Where from;Qty\nAddToCart;server;5\nAddToCart;browser;9\n"
+    o = evidence.analyze_platform_csv(odd.encode(), "x.csv")
+    assert o["notes"] and o["by_source"].get("server") == 5
+
+
+def test_har_quality_and_journey_steps():
+    from gga import evidence, journey
+    h = evidence.analyze_har(_har(), "j.har")
+    assert h["quality"]["stages"] and "Recording coverage" in {f["check"] for f in h["findings"]}
+    steps, notes = journey.parse_steps("open https://x.com\naccept cookies\nclick Add to cart\ntype css=#q = shoes\nwait 99\nbogus line")
+    assert [s[0] for s in steps] == ["open", "accept", "click", "type", "wait"] and steps[-1][1] == 20 and notes

@@ -513,6 +513,11 @@ def media(pages, evidence, containers):
         F.append(_finding("Server-side tagging signal", "WARN" if by else "INFO",
                           ("Events go from the browser straight to ad platforms and no server-side or first-party tagging endpoint was seen. Conversions lost to blockers and browser limits cannot be recovered."
                            if by else "No server-side or first-party tagging endpoint was seen."), host))
+    srv = [(c.get("id", k), c["server"]) for k, c in (containers or {}).items() if c.get("server")]
+    if srv:
+        H(3, "Server containers read")
+        T(["Container", "Clients", "Tags", "Meta API tags", "Google server tags"], [[cid, ", ".join(sorted(set(sv["clients"]))) or "none", str(sv["tags"]), str(sv["meta_tags"]), str(sv["google_tags"])] for cid, sv in srv])
+        P("Settings in these exports were checked against the public Meta Conversions API tag template for server containers. See the findings for test codes, stored tokens, consent and optimistic scenario.")
     plat = (evidence or {}).get("platform") or []
     if plat:
         H(3, "Server-side events reported by the ad platforms")
@@ -776,3 +781,21 @@ META["Server-side tagging signal"] = ("Media", "Tag management", "L", "Events re
 knowledge.GUIDES["Server-side tagging signal"] = dict(
     why="Sending events from a server you control, on your own domain, recovers conversions that ad blockers and browser tracking limits remove, and lets you control what is shared with each platform.",
     fix="Set up a server-side Tag Manager container on a first-party subdomain and the platforms' server APIs (Meta Conversions API, Google Ads and GA4 server events), sharing one event ID per event.", source=SRC_STAPE)
+
+
+SRC_STAPE_FB = ("Stape Meta Conversions API tag for server containers (public template, GitHub)", "https://github.com/stape-io/facebook-tag")
+for _name, _area, _own, _eff, _done, _why, _fix in (
+        ("Server container read", "Media", "Tag management", "S", "The server container is documented with its clients, tags and owners.", "A server container decides what reaches ad platforms. It needs an owner and a record of what it does.", "Document the clients, tags and destinations, and review the container on a schedule."),
+        ("Server container clients", "Media", "Tag management", "S", "The server container has a client for every source it receives.", "Without a client no request is claimed, so no event is processed.", "Add the GA4 client or the client for each source."),
+        ("Server tags with no trigger", "Media", "Tag management", "S", "Every live server tag has a firing trigger.", "A tag without a trigger never runs, so events it should send are lost.", "Attach the intended trigger or delete the tag."),
+        ("Meta test event code left on", "Media", "Tag management", "S", "No production Meta server tag has a Test ID.", "Events sent with a test code appear in the Test Events screen and are not used for optimisation or reporting.", "Remove the Test ID from the production tag and keep a separate test setup."),
+        ("Access token stored in the container", "Media", "Security", "S", "The Meta access token is held in a secret variable and has been rotated.", "A token typed into a tag is in every export, backup and shared file of the container.", "Move the token to a constant or secret variable, then generate a new token in Events Manager."),
+        ("Meta optimistic scenario", "Media", "Tag management", "S", "Optimistic Scenario is off, so tag status reflects Meta's response.", "With it on, failed deliveries to Meta look like successes.", "Turn it off and watch the tag's response in the server preview."),
+        ("Meta server tag ignores consent", "Consent and privacy", "Legal and tag management", "M", "The Meta server tag sends only when marketing consent is given where it is required.", "Server events sent without consent defeat the choice the visitor made on the site.", "Set ad storage consent to required, and pass the consent state to the server."),
+        ("Meta customer data mapping", "Media", "Tag management", "S", "Customer data is mapped and match quality is 6 or higher.", "Without mapped customer data the platform cannot match events to people.", "Map hashed e-mail, phone and browser IDs from the event data."),
+        ("Recording coverage", "Collection", "Analytics", "S", "The recording covers every stage the media and CLM teams need.", "Stages that are not recorded cannot be checked.", "Record the missing steps and add them as another HAR file."),
+        ("Recording request bodies", "Collection", "Analytics", "S", "The recording includes request bodies.", "Many tags send their event in the request body, which is unreadable without it.", "Record again with request content included."),
+        ("Recording cookies", "Collection", "Analytics", "S", "The recording includes cookies.", "Click-ID and consent cookies cannot be checked without them.", "Save the HAR with sensitive data allowed, on a test account."),
+):
+    META[_name] = (_area, _own, _eff, _done)
+    knowledge.GUIDES[_name] = dict(why=_why, fix=_fix, source=SRC_STAPE_FB if "Meta" in _name or "token" in _name else SRC_STAPE)

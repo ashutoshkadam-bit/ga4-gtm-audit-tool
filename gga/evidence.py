@@ -207,6 +207,8 @@ def export_container(data, filename=""):
     v, info = gtmexport.load(data)
     findings, _inv = gtmexport.audit(data, account=filename or "(exported file)")
     cid = info.get("publicId") or info.get("name") or filename or "export"
+    server, sfind = server_container(v, cid, info.get("name") or cid)
+    findings = list(findings) + sfind
     cont = gtmjs.from_api(v, cid, "exported file")
     cont["id"] = cid
     cont["source"] = "exported file" + (f" {filename}" if filename else "")
@@ -214,7 +216,67 @@ def export_container(data, filename=""):
     cont["events"] = sorted({p.get("value", "") for t in v.get("trigger", []) for f in (t.get("customEventFilter") or [])
                              for p in f.get("parameter", []) if p.get("key") == "arg1" and p.get("value")})
     cont["notes"] = []
+    cont["server"] = server
     return findings, cont
+
+
+# Parameter names used by the public Meta Conversions API tag for server containers (github.com/stape-io/facebook-tag, template.tpl).
+META_TAG_KEYS = {"pixelId", "pixelIdAndAccessTokenTable", "accessToken", "actionSource", "autoMapUserData", "useOptimisticScenario", "generateFbp"}
+
+
+def _plist(t):
+    out = {}
+    for p in t.get("parameter", []) or []:
+        if p.get("key"):
+            out[p["key"]] = p.get("value", "")
+    return out
+
+
+def _literal(v):
+    v = str(v or "").strip()
+    return bool(v) and not (v.startswith("{{") and v.endswith("}}"))
+
+
+def server_container(v, cid, name):
+    """Reads an exported server-side Tag Manager container: clients, tags, and settings that commonly go wrong in the Meta Conversions API tag.
+    Returns (summary dict or None for a web container, findings)."""
+    ctx = [str(x).upper() for x in ((v.get("container") or {}).get("usageContext") or [])]
+    clients = v.get("client") or []
+    if "SERVER" not in ctx and not clients:
+        return None, []
+    tags = v.get("tag", []) or []
+    F = []
+
+    def A(check, status, detail):
+        F.append(dict(scope="GTM", account=name, entity=name, entity_id=cid, check=check, status=status, detail=str(detail)[:500]))
+
+    ctypes = [str(c.get("type", "")) for c in clients]
+    meta_tags = [t for t in tags if META_TAG_KEYS & set(_plist(t))]
+    google_tags = [t for t in tags if str(t.get("type", "")).startswith("sgtm")]
+    A("Server container read", "INFO", f"{len(clients)} client(s) ({', '.join(sorted(set(ctypes))) or 'none'}), {len(tags)} tag(s), {len(v.get('transformation') or [])} transformation(s); "
+      f"{len(meta_tags)} Meta Conversions API tag(s) and {len(google_tags)} Google server tag(s).")
+    if not clients:
+        A("Server container clients", "WARN", "The server container has no client, so no incoming request is claimed and nothing is processed.")
+    live = [t for t in tags if not t.get("paused")]
+    notrig = [t.get("name", "?") for t in live if not t.get("firingTriggerId")]
+    if notrig:
+        A("Server tags with no trigger", "WARN", f"{len(notrig)} server tag(s) have no firing trigger and never run: {', '.join(notrig[:6])}.")
+    for t in meta_tags:
+        pr = _plist(t)
+        tn = t.get("name", "Meta tag")
+        if str(pr.get("testId", "")).strip():
+            A("Meta test event code left on", "WARN", f"{tn}: a Test ID is set ({'variable ' + pr['testId'] if not _literal(pr['testId']) else 'fixed value'}). Events sent with it go to the Test Events screen and do not count for campaigns.")
+        if _literal(pr.get("accessToken")) and len(str(pr.get("accessToken"))) > 20:
+            A("Access token stored in the container", "WARN", f"{tn}: the Meta access token is typed into the tag, so it is in every export and backup of the container. Keep it in a constant or secret variable and rotate it if exports were shared.")
+        if str(pr.get("useOptimisticScenario", "")).lower() == "true":
+            A("Meta optimistic scenario", "WARN", f"{tn}: Optimistic Scenario is on, so the tag reports success without waiting for Meta, and failed deliveries stay invisible.")
+        if str(pr.get("adStorageConsent", "optional")).lower() != "required":
+            A("Meta server tag ignores consent", "WARN", f"{tn}: it sends data even when marketing consent (ad_storage) is not given. Set it to send only when consent is given where consent is required.")
+        if str(pr.get("autoMapUserData", "")).lower() == "false":
+            A("Meta customer data mapping", "INFO", f"{tn}: automatic mapping of customer data is off, so e-mail and phone are sent only if mapped by hand. Check match quality in Events Manager.")
+    if meta_tags and not [x for x in F if x["check"] == "Meta test event code left on"]:
+        A("Meta test event code left on", "PASS", "No Meta server tag has a Test ID set.")
+    return dict(clients=ctypes, tags=len(tags), meta_tags=len(meta_tags), google_tags=len(google_tags), name=name, id=cid), F
 
 
 # ------------------------------------------------------------------------------------------------ GA4 events CSV
@@ -755,7 +817,8 @@ def analyze_har(data, name="journey.har"):
                 seen_ck.add(c["name"])
                 cookies.append(dict(name=c["name"], domain=c.get("domain") or host, path=c.get("path", "/"), expires=-1, secure=bool(c.get("secure")),
                                     httpOnly=bool(c.get("httpOnly")), sameSite=c.get("sameSite", "")))
-        if mime == "text/html" and rtype in ("Document", "Other") and status and status < 400 and rq.get("method", "GET") == "GET":
+        dest = next((str(h.get("value", "")).lower() for h in rq.get("headers", []) if str(h.get("name", "")).lower() == "sec-fetch-dest"), "")
+        if mime == "text/html" and (dest == "document" or (not dest and rtype in ("Document", "Other"))) and status and status < 400 and rq.get("method", "GET") == "GET" and "sw_iframe" not in url:
             docs.append(url)
             if not doc_headers:
                 doc_headers = hdrs
@@ -769,47 +832,131 @@ def analyze_har(data, name="journey.har"):
         findings = pageanalysis.to_findings(cap, an)
     except Exception:  # noqa: BLE001  a recording the full analysis cannot read is still useful to the media and CLM views
         an, findings = dict(page_host=first_host, hits=pageanalysis.parse_hits(reqs), datalayer_events={}), []
-    return dict(name=name, requests=len(reqs), pages=list(dict.fromkeys(docs))[:80], cap=cap, an=an, findings=findings)
+    pages = list(dict.fromkeys(docs))[:80]
+    q = har_quality(reqs, cookies, pages, name)
+    return dict(name=name, requests=len(reqs), pages=pages, cap=cap, an=an, findings=findings + q["findings"], quality=q)
+
+
+def har_quality(reqs, cookies, pages, name="recording"):
+    """How good a recording is for the audit: which funnel stages it reached and what is missing from it (request bodies, cookies)."""
+    stages = set()
+    for u in pages:
+        stages |= set(stages_of(u))
+    missing = [n for n, _rx in _JOURNEY_RX if n not in stages]
+    posts = [r for r in reqs if r.get("method") == "POST"]
+    bodies = [r for r in posts if r.get("post")]
+    F = []
+
+    def A(check, status, detail):
+        F.append(dict(scope="PAGE", account=name, entity=name, entity_id=name, check=check, status=status, detail=detail))
+
+    A("Recording coverage", "PASS" if len(stages) >= 5 else "WARN" if len(stages) < 3 else "INFO",
+      f"{len(pages)} page(s) and {len(stages)} of {len(JOURNEY)} journey stages were recorded. " + (f"Not recorded: {', '.join(missing)}." if missing else "Every stage was recorded."))
+    if len(posts) >= 5 and len(bodies) < 0.2 * len(posts):
+        A("Recording request bodies", "WARN", f"{len(posts)} POST requests have no body in the recording, so events sent in the body (GA4 batches, TikTok, Snap, Meta server calls) cannot be read. "
+          "Record again with request content included.")
+    if not cookies:
+        A("Recording cookies", "INFO", "No cookies were recorded. Chrome leaves them out unless 'Allow to generate HAR with sensitive data' is chosen when saving, so click-ID and consent cookies cannot be checked.")
+    return dict(pages=len(pages), stages=sorted(stages), missing=missing, posts=len(posts), bodies=len(bodies), cookies=len(cookies), findings=F)
 
 
 # ------------------------------------------------------------------------------------------------ platform event exports (server-side visibility)
-_SRC_WORDS = (("server", "server"), ("conversions api", "server"), ("capi", "server"), ("offline", "server"), ("browser", "browser"), ("pixel", "browser"),
-              ("website", "browser"), ("web", "browser"), ("app", "app"), ("sdk", "app"))
+_SRC_WORDS = (("server", "server"), ("conversions api", "server"), ("capi", "server"), ("offline", "server"), ("import", "server"), ("crm", "server"), ("api", "server"),
+              ("browser", "browser"), ("pixel", "browser"), ("website", "browser"), ("web", "browser"), ("tag", "browser"), ("app", "app"), ("sdk", "app"), ("phone", "phone"))
+_EVENT_COLS = ("event name", "event_name", "conversion action name", "conversion action", "conversion name", "custom conversion", "action name", "event", "action", "name", "conversion", "metric")
+_COUNT_COLS = ("event count", "events received", "total events", "all conversions", "conversions", "received", "count", "events", "volume", "total", "value", "number")
+_SRC_COLS = ("data source", "event source", "connection method", "conversion source", "source", "connection", "method", "integration", "channel", "type")
+
+
+def _is_num(x):
+    x = str(x).strip().replace(",", "").replace("%", "")
+    return bool(re.fullmatch(r"-?\d+(\.\d+)?[kKmM]?", x))
+
+
+def _to_num(x):
+    x = str(x).strip().replace(",", "").replace("%", "")
+    mult = {"k": 1e3, "m": 1e6}.get(x[-1:].lower(), 1)
+    try:
+        return float(x.rstrip("kKmM")) * mult
+    except ValueError:
+        return 0.0
+
+
+def _pick(header, names, exclude=()):
+    low = [h.strip().lower() for h in header]
+    for n in names:
+        for i, h in enumerate(low):
+            if i not in exclude and (h == n or n in h):
+                return i
+    return -1
 
 
 def analyze_platform_csv(data, name="platform.csv"):
-    """An export from an ad platform's own event screen (for example Meta Events Manager or Google Ads conversions): event, count and ideally the source
-    (browser, server, app). A browser audit cannot see server-side events, but the platform's own report can.
-    Returns dict(name, platform, findings, events, by_source, both, server_only, browser_only)."""
+    """An export from an ad platform's own event screen (Meta Events Manager, Google Ads conversions, TikTok, Pinterest, LinkedIn and others).
+    It accepts a long layout (event, source, count), a wide layout (one count column per source, such as Browser and Server) and, when the headers are
+    unusual, works the columns out from the values. Returns dict(name, platform, findings, events, by_source, both, server_only, browser_only, notes)."""
     header, rows = read_events_csv(data)
-    ie = _col(header, "event name", "event", "conversion action", "action", "name")
-    ic = _col(header, "count", "events", "conversions", "total", "volume", "received")
-    isr = _col(header, "source", "connection", "method", "integration", "channel", "data source")
-    idup = _col(header, "dedup")
-    iq = _col(header, "match quality", "emq")
-    if ie < 0 or ic < 0:
-        raise ValueError("needs an event or conversion name column and a count column")
-    low = " ".join(header).lower() + " " + name.lower()
-    plat = "Meta" if any(k in low for k in ("meta", "facebook", "events manager", "pixel")) else "Google Ads" if any(k in low for k in ("google", "conversion action", "ads")) else "Ad platform"
+    header = [h.strip() for h in header]
+    notes = []
+    ncol = len(header)
+    rows = [r for r in rows if len(r) >= 2 and any(c.strip() for c in r)]
+    if not rows:
+        raise ValueError("no data rows")
+    ie = _pick(header, _EVENT_COLS)
+    wide = [i for i, h in enumerate(header) if i != ie and re.search(r"browser|server|pixel|api|offline|app\b|web", h, re.I) and sum(_is_num(r[i]) for r in rows[:30] if len(r) > i) >= 1]
+    isr = _pick(header, _SRC_COLS, exclude=(ie,)) if not wide else -1
+    ic = -1 if wide else _pick(header, _COUNT_COLS, exclude=(ie, isr))
+    if ie < 0 or (ic < 0 and not wide):  # unusual headers: read the values instead
+        textcols = [i for i in range(ncol) if sum(not _is_num(r[i]) for r in rows[:30] if len(r) > i) > len(rows[:30]) * 0.6]
+        numcols = [i for i in range(ncol) if sum(_is_num(r[i]) for r in rows[:30] if len(r) > i) > len(rows[:30]) * 0.6]
+        if ie < 0 and textcols:
+            ie = textcols[0]
+            notes.append(f"Event column taken as '{header[ie]}' from its values.")
+        if ic < 0 and not wide and numcols:
+            ic = numcols[-1] if numcols[-1] != ie else numcols[0]
+            notes.append(f"Count column taken as '{header[ic]}' from its values.")
+        if isr < 0 and not wide:
+            cand = [i for i in textcols if i != ie and len({r[i].strip().lower() for r in rows[:60] if len(r) > i}) <= 6]
+            if cand:
+                isr = cand[0]
+                notes.append(f"Source column taken as '{header[isr]}' from its values.")
+    if ie < 0 or (ic < 0 and not wide):
+        raise ValueError("could not find an event or conversion name column and a number column; the first row should name the columns")
+    low = " ".join(header).lower() + " " + name.lower() + " " + " ".join(r[ie].lower() for r in rows[:20] if len(r) > ie)
+    plat = ("Meta" if any(k in low for k in ("meta", "facebook", "events manager", "addtocart", "initiatecheckout", "completeregistration", "pixel")) else
+            "TikTok" if "tiktok" in low else "Pinterest" if "pinterest" in low else "LinkedIn" if "linkedin" in low else
+            "Google Ads" if any(k in low for k in ("google", "conversion action", "ads", "all conv")) else "Ad platform")
     ev = collections.defaultdict(collections.Counter)
+
+    def src_of(t):
+        t = str(t).strip().lower()
+        return next((v for k, v in _SRC_WORDS if k in t), t[:20] or "unknown")
+
     for r in rows:
-        if len(r) <= max(ie, ic):
+        if len(r) <= ie:
             continue
-        src = ""
-        if isr >= 0 and len(r) > isr:
-            t = r[isr].strip().lower()
-            src = next((v for k, v in _SRC_WORDS if k in t), t[:20] or "")
-        ev[r[ie].strip()][src or "unknown"] += _num(r[ic])
+        e = r[ie].strip()
+        if not e:
+            continue
+        if wide:
+            for i in wide:
+                if len(r) > i and _is_num(r[i]):
+                    ev[e][src_of(header[i])] += _to_num(r[i])
+        elif len(r) > ic and _is_num(r[ic]):
+            ev[e][src_of(r[isr]) if isr >= 0 and len(r) > isr else "unknown"] += _to_num(r[ic])
     if not ev:
-        raise ValueError("no events found")
+        raise ValueError("no events with numbers were found")
+    idup = _pick(header, ("dedup",))
+    iq = _pick(header, ("match quality", "emq"))
     F, host = [], name
     tot = collections.Counter()
     for c in ev.values():
         tot.update(c)
+    has_src = set(tot) - {"unknown"}
     both = sorted(e for e, c in ev.items() if c.get("server") and c.get("browser"))
     srv_only = sorted(e for e, c in ev.items() if c.get("server") and not c.get("browser") and not c.get("app"))
     brw_only = sorted(e for e, c in ev.items() if c.get("browser") and not c.get("server"))
-    if isr >= 0:
+    if has_src:
         F.append(_f("PAGE", host, host, f"{plat} server-side events", "PASS" if tot.get("server") else "WARN",
                     f"{int(tot.get('server', 0)):,} server events and {int(tot.get('browser', 0)):,} browser events in the export." if tot.get("server") else
                     f"No server-side events are in the export (browser {int(tot.get('browser', 0)):,}). Without them, ad blockers and browser limits cost conversions."))
@@ -819,14 +966,16 @@ def analyze_platform_csv(data, name="platform.csv"):
         if both:
             F.append(_f("PAGE", host, host, f"{plat} browser and server overlap", "INFO",
                         f"{len(both)} event(s) arrive from both browser and server: {', '.join(both[:8])}. Confirm each shares an event ID, or they are counted twice."))
+    else:
+        notes.append("The file has no source column (browser or server), so server-side events cannot be told apart. Export the table with the connection method.")
     if idup >= 0:
-        vals = [_num(re.sub(r"[^0-9.,]", "", r[idup])) for r in rows if len(r) > idup and re.search(r"\d", r[idup])]
+        vals = [_to_num(r[idup]) for r in rows if len(r) > idup and _is_num(r[idup])]
         if vals:
             avg = sum(vals) / len(vals)
             F.append(_f("PAGE", host, host, f"{plat} deduplication rate", "WARN" if avg < 50 else "PASS", f"Average deduplication {avg:.0f} percent across the events listed."))
     if iq >= 0:
-        q = [_num(r[iq]) for r in rows if len(r) > iq and re.search(r"\d", r[iq])]
+        q = [_to_num(r[iq]) for r in rows if len(r) > iq and _is_num(r[iq])]
         if q:
             F.append(_f("PAGE", host, host, f"{plat} event match quality", "WARN" if min(q) < 6 else "PASS", f"Lowest match quality {min(q):g} out of 10 (6 is the usual bar)."))
     events = [[e, int(sum(c.values())), ", ".join(f"{k} {int(v):,}" for k, v in c.items())] for e, c in sorted(ev.items(), key=lambda x: -sum(x[1].values()))]
-    return dict(name=name, platform=plat, findings=F, events=events, by_source={k: int(v) for k, v in tot.items()}, both=both, server_only=srv_only, browser_only=brw_only)
+    return dict(name=name, platform=plat, findings=F, events=events, by_source={k: int(v) for k, v in tot.items()}, both=both, server_only=srv_only, browser_only=brw_only, notes=notes)

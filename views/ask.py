@@ -7,7 +7,7 @@ import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
 
-from gga import auth, consultant, core, deck, fulldata, evidence, gtmjs, lenses, log, pageanalysis, pagecapture, query, report, schedule, site, ui, workflow
+from gga import auth, consultant, core, deck, fulldata, evidence, gtmjs, journey, lenses, log, pageanalysis, pagecapture, query, report, schedule, site, ui, workflow
 
 S = st.session_state
 PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
@@ -76,6 +76,10 @@ with st.expander("Add evidence (optional): sitemap, Tag Manager exports, GA4 eve
                                  help="Record a real journey (search, cart, checkout, thank-you, even behind a login) in your browser: DevTools, Network, tick Preserve log, then Save all as HAR. The media and CLM views read every stage of it.")
     plat_files = h2.file_uploader("Ad platform event reports (.csv)", type=["csv"], accept_multiple_files=True, key="ask_plat_files",
                                   help="An export of the event table from Meta Events Manager or Google Ads conversions, with event, count and source (browser or server). It shows the server-side events a browser audit cannot see.")
+    journey_text = st.text_area("Or let the tool record a journey for you (one step per line)", key="ask_journey", height=120,
+                                placeholder="open https://www.example.com/" + chr(10) + "accept cookies" + chr(10) + "click Pricing" + chr(10) + "open https://www.example.com/cart",
+                                help="Steps: open ADDRESS, click TEXT (or css=SELECTOR), type css=SELECTOR = TEST VALUE, press Enter, wait 3, scroll, accept cookies. The tool drives a real browser, records the session "
+                                     "and reads it like an uploaded recording. Use test values only, never a real password or card.")
     u1, u2, u3 = st.columns(3)
     gtm_files = u1.file_uploader("Tag Manager exports (.json)", type=["json"], accept_multiple_files=True, key="ask_gtm_files",
                                  help="In Tag Manager: Admin, Export Container. Audited offline, no sign-in needed. You can add several.")
@@ -281,6 +285,16 @@ def gather_evidence(plan):
             hars.append(evidence.analyze_har(f.getvalue(), f.name))
         except ValueError as e:
             notes.append(f"{f.name}: {e}")
+    if (journey_text or "").strip():
+        with st.status("Recording your journey in a browser", expanded=True) as jst:
+            try:
+                jh, jn = journey.record(journey_text, progress=lambda m: jst.write(m))
+                hars.append(jh)
+                notes += jn
+                jst.update(label=f"Journey recorded: {jh['requests']:,} requests", state="complete")
+            except (ValueError, journey.pagecapture.BrowserUnavailable) as e:
+                notes.append(f"Journey not recorded: {e}")
+                jst.update(label="Journey not recorded", state="error")
     if hars:
         plan["lines"].append(f"Read {len(hars)} recorded journey file(s) ({sum(h['requests'] for h in hars):,} requests).")
     ev["har"] = hars
