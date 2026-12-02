@@ -201,7 +201,7 @@ def pii_findings(cap):
         u = r.get("url", "")
         if "?" not in u or not r.get("third_party", True):
             continue
-        m = EMAIL_RE.search(u.split("?", 1)[1])
+        m = lenses.find_email(u.split("?", 1)[1])
         if m:
             host = r.get("host") or u.split("/")[2]
             out.append(dict(scope="PAGE", account=host, entity=host, entity_id=host, check="Personal data in tracking URLs", status="FAIL",

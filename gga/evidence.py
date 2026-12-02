@@ -5,8 +5,10 @@ Findings use the same dict shape as the rest of the tool: scope, account, entity
 """
 import collections
 import csv
+import datetime
 import html
 import io
+import json
 import re
 import struct
 import zipfile
@@ -143,9 +145,51 @@ def group_templates(urls):
     return out
 
 
+# Funnel stages and the address words that usually mark them, so one page per stage can be picked from a sitemap.
+JOURNEY = [
+    ("Home", r"^/?$"),
+    ("Listing or category", r"categor|collection|catalog|/shop|listing|/products?/?$|/plans?/?$|/cards?/?$|/loans?/?$|/offers?"),
+    ("Product or detail", r"/product|/p/|/item|/detail|/plan/|/card/|/loan/|/service"),
+    ("Search", r"search"),
+    ("Pricing or compare", r"pricing|price|compare|rates|calculator|emi"),
+    ("Cart", r"cart|basket|/bag"),
+    ("Checkout or payment", r"checkout|payment|/pay"),
+    ("Application or lead form", r"apply|application|enquir|inquiry|/lead|contact|get-?started|book|quote|demo|trial|callback"),
+    ("Sign-up", r"sign-?up|register|join|create-?account|open-?account"),
+    ("Login or account", r"login|log-in|sign-?in|my-?account|dashboard"),
+    ("Thank-you or confirmation", r"thank|confirm|success|complete|order-?placed|received|submitted"),
+]
+_JOURNEY_RX = [(n, re.compile(p, re.I)) for n, p in JOURNEY]
+
+
+def stages_of(url):
+    """The funnel stages an address looks like."""
+    path = urlparse(url).path or "/"
+    return [n for n, rx in _JOURNEY_RX if rx.search(path)]
+
+
+def pick_journey(urls):
+    """One page per funnel stage found in the list. Returns (urls, note, missing stage names)."""
+    chosen, found, missing = [], [], []
+    for n, rx in _JOURNEY_RX:
+        hit = next((u for u in sorted(urls, key=len) if rx.search(urlparse(u).path or "/") and u not in chosen), None)
+        if hit:
+            chosen.append(hit)
+            found.append(n)
+        else:
+            missing.append(n)
+    note = f"Funnel pages picked, one per stage: {', '.join(found) or 'none'}."
+    if missing:
+        note += f" No address looked like: {', '.join(missing)}. Record those steps in your own browser and add the recording as a HAR file."
+    return chosen, note, missing
+
+
 def pick_pages(urls, mode="templates", n=10):
     """Which addresses to audit. mode 'templates': the home page plus one page per template, biggest groups first (n at most).
     mode 'all': the first n addresses (up to MAX_PAGES). Returns (urls, note)."""
+    if mode == "journey":
+        chosen, note, _m = pick_journey(urls)
+        return chosen or urls[:1], note
     if mode == "all":
         cap = max(1, min(int(n or ALL_CAP), MAX_PAGES))
         chosen = urls[:cap]
@@ -661,3 +705,128 @@ def analyze_apk(data, name="app.apk"):
     facts = dict(package=pkg, version=ver, size_mb=round(len(data) / 1e6, 1), permissions=perms, sdks=found, consent=consent, app_id=app_id, name=name, obfuscated=round(obf, 2),
                  target_sdk=tgt_sdk, min_sdk=min_sdk, debuggable=_flag(app, "debuggable"), exported=len(exported), deep_links=schemes + web_links)
     return dict(findings=F, facts=facts)
+
+
+# ------------------------------------------------------------------------------------------------ recorded journey (HAR)
+def _iso_ms(t):
+    try:
+        return datetime.datetime.fromisoformat(str(t).replace("Z", "+00:00")).timestamp() * 1000
+    except ValueError:
+        return 0.0
+
+
+def analyze_har(data, name="journey.har"):
+    """A browser recording (HAR file from DevTools: Network, Save all as HAR) of a full journey, such as search, cart, checkout and thank-you.
+    It is turned into the same capture shape the live audit produces, so every check, the media view and the CLM view can read it.
+    Returns dict(name, requests, pages, cap, an, findings)."""
+    try:
+        har = json.loads(_decode_text(data))
+        entries = har["log"]["entries"]
+    except (ValueError, KeyError, TypeError):
+        raise ValueError("this is not a HAR file (use Save all as HAR with content, from the browser's Network tab)") from None
+    if not entries:
+        raise ValueError("the recording has no requests")
+    entries = entries[:20000]
+    from . import pageanalysis, techdb
+    t0 = _iso_ms(entries[0].get("startedDateTime"))
+    first_host = urlparse(entries[0]["request"]["url"]).hostname or ""
+    reg0 = techdb.registrable(first_host)
+    reqs, cookies, docs, seen_ck = [], [], [], set()
+    doc_headers = {}
+    for e in entries:
+        rq, rs = e.get("request", {}), e.get("response", {})
+        url = rq.get("url", "")
+        if not url.startswith(("http://", "https://")):
+            continue
+        host = (urlparse(url).hostname or "").lower()
+        mime = ((rs.get("content") or {}).get("mimeType") or "").split(";")[0].lower()
+        status = int(rs.get("status") or 0)
+        rtype = (e.get("_resourceType") or "").capitalize() or ("Document" if mime == "text/html" else "Other")
+        start = max(0.0, _iso_ms(e.get("startedDateTime")) - t0)
+        hdrs = {str(h.get("name", "")).lower(): str(h.get("value", ""))[:600] for h in rs.get("headers", [])}
+        rec = dict(id=str(len(reqs)), url=url, host=host, method=rq.get("method", "GET"), type=rtype, status=status or None, mime=mime,
+                   post=((rq.get("postData") or {}).get("text") or "")[:4000], phase="load", start_ms=start, end_ms=start + max(0.0, float(e.get("time") or 0)),
+                   encoded_size=max(0, int(rs.get("_transferSize") or rs.get("bodySize") or 0)), resp_headers=hdrs, third_party=techdb.registrable(host) != reg0,
+                   error=(rs.get("_error") or e.get("_error") or "") if status == 0 else "", blocked_reason="", initiator_url="", initiator_type="",
+                   protocol=str(rs.get("httpVersion", "")))
+        reqs.append(rec)
+        for c in (rq.get("cookies") or []) + (rs.get("cookies") or []):
+            if c.get("name") and c["name"] not in seen_ck:
+                seen_ck.add(c["name"])
+                cookies.append(dict(name=c["name"], domain=c.get("domain") or host, path=c.get("path", "/"), expires=-1, secure=bool(c.get("secure")),
+                                    httpOnly=bool(c.get("httpOnly")), sameSite=c.get("sameSite", "")))
+        if mime == "text/html" and rtype in ("Document", "Other") and status and status < 400 and rq.get("method", "GET") == "GET":
+            docs.append(url)
+            if not doc_headers:
+                doc_headers = hdrs
+    if not reqs:
+        raise ValueError("the recording has no web requests")
+    final = docs[-1] if docs else reqs[0]["url"]
+    cap = dict(url=reqs[0]["url"], final_url=final, status=200, requests=reqs, cookies=cookies, console=[], errors=[], csp=[], datalayer=[], doc_headers=doc_headers,
+               html="", title="", scripts=[], globals={}, perf={}, consent={}, links=[], meta={}, dom={}, lang="", requests_dropped=0)
+    try:
+        an = pageanalysis.analyze(cap)
+        findings = pageanalysis.to_findings(cap, an)
+    except Exception:  # noqa: BLE001  a recording the full analysis cannot read is still useful to the media and CLM views
+        an, findings = dict(page_host=first_host, hits=pageanalysis.parse_hits(reqs), datalayer_events={}), []
+    return dict(name=name, requests=len(reqs), pages=list(dict.fromkeys(docs))[:80], cap=cap, an=an, findings=findings)
+
+
+# ------------------------------------------------------------------------------------------------ platform event exports (server-side visibility)
+_SRC_WORDS = (("server", "server"), ("conversions api", "server"), ("capi", "server"), ("offline", "server"), ("browser", "browser"), ("pixel", "browser"),
+              ("website", "browser"), ("web", "browser"), ("app", "app"), ("sdk", "app"))
+
+
+def analyze_platform_csv(data, name="platform.csv"):
+    """An export from an ad platform's own event screen (for example Meta Events Manager or Google Ads conversions): event, count and ideally the source
+    (browser, server, app). A browser audit cannot see server-side events, but the platform's own report can.
+    Returns dict(name, platform, findings, events, by_source, both, server_only, browser_only)."""
+    header, rows = read_events_csv(data)
+    ie = _col(header, "event name", "event", "conversion action", "action", "name")
+    ic = _col(header, "count", "events", "conversions", "total", "volume", "received")
+    isr = _col(header, "source", "connection", "method", "integration", "channel", "data source")
+    idup = _col(header, "dedup")
+    iq = _col(header, "match quality", "emq")
+    if ie < 0 or ic < 0:
+        raise ValueError("needs an event or conversion name column and a count column")
+    low = " ".join(header).lower() + " " + name.lower()
+    plat = "Meta" if any(k in low for k in ("meta", "facebook", "events manager", "pixel")) else "Google Ads" if any(k in low for k in ("google", "conversion action", "ads")) else "Ad platform"
+    ev = collections.defaultdict(collections.Counter)
+    for r in rows:
+        if len(r) <= max(ie, ic):
+            continue
+        src = ""
+        if isr >= 0 and len(r) > isr:
+            t = r[isr].strip().lower()
+            src = next((v for k, v in _SRC_WORDS if k in t), t[:20] or "")
+        ev[r[ie].strip()][src or "unknown"] += _num(r[ic])
+    if not ev:
+        raise ValueError("no events found")
+    F, host = [], name
+    tot = collections.Counter()
+    for c in ev.values():
+        tot.update(c)
+    both = sorted(e for e, c in ev.items() if c.get("server") and c.get("browser"))
+    srv_only = sorted(e for e, c in ev.items() if c.get("server") and not c.get("browser") and not c.get("app"))
+    brw_only = sorted(e for e, c in ev.items() if c.get("browser") and not c.get("server"))
+    if isr >= 0:
+        F.append(_f("PAGE", host, host, f"{plat} server-side events", "PASS" if tot.get("server") else "WARN",
+                    f"{int(tot.get('server', 0)):,} server events and {int(tot.get('browser', 0)):,} browser events in the export." if tot.get("server") else
+                    f"No server-side events are in the export (browser {int(tot.get('browser', 0)):,}). Without them, ad blockers and browser limits cost conversions."))
+        if brw_only:
+            F.append(_f("PAGE", host, host, f"{plat} events with no server copy", "WARN" if len(brw_only) > len(both) else "INFO",
+                        f"{len(brw_only)} event(s) arrive only from the browser: {', '.join(brw_only[:8])}. Add server copies for the conversion events."))
+        if both:
+            F.append(_f("PAGE", host, host, f"{plat} browser and server overlap", "INFO",
+                        f"{len(both)} event(s) arrive from both browser and server: {', '.join(both[:8])}. Confirm each shares an event ID, or they are counted twice."))
+    if idup >= 0:
+        vals = [_num(re.sub(r"[^0-9.,]", "", r[idup])) for r in rows if len(r) > idup and re.search(r"\d", r[idup])]
+        if vals:
+            avg = sum(vals) / len(vals)
+            F.append(_f("PAGE", host, host, f"{plat} deduplication rate", "WARN" if avg < 50 else "PASS", f"Average deduplication {avg:.0f} percent across the events listed."))
+    if iq >= 0:
+        q = [_num(r[iq]) for r in rows if len(r) > iq and re.search(r"\d", r[iq])]
+        if q:
+            F.append(_f("PAGE", host, host, f"{plat} event match quality", "WARN" if min(q) < 6 else "PASS", f"Lowest match quality {min(q):g} out of 10 (6 is the usual bar)."))
+    events = [[e, int(sum(c.values())), ", ".join(f"{k} {int(v):,}" for k, v in c.items())] for e, c in sorted(ev.items(), key=lambda x: -sum(x[1].values()))]
+    return dict(name=name, platform=plat, findings=F, events=events, by_source={k: int(v) for k, v in tot.items()}, both=both, server_only=srv_only, browser_only=brw_only)

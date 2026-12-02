@@ -293,3 +293,17 @@ def browser_identity():
         return (h.get("User-Agent") or "", h.get("Accept-Language") or "")
     except Exception:  # noqa: BLE001
         return "", ""
+
+
+def render_blocks(blocks):
+    """Shows report blocks (headings, paragraphs, lists, tables) on screen, for the Media and CLM team views."""
+    import pandas as pd
+    for blk in blocks:
+        if blk[0] == "h":
+            st.markdown(f"{'#' * (blk[1] + 1)} {blk[2]}")
+        elif blk[0] == "p":
+            st.markdown(blk[1])
+        elif blk[0] == "ul":
+            st.markdown(chr(10).join(f"- {x}" for x in blk[1]))
+        elif blk[0] == "table":
+            st.dataframe(pd.DataFrame(blk[2], columns=blk[1]), width="stretch", hide_index=True)

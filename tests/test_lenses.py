@@ -52,3 +52,42 @@ def test_lens_reports_filter_and_render():
         assert ("Media team view" in md) == (lens in ("full", "media")) and ("CLM team view" in md) == (lens in ("full", "clm"))
         assert (("Image alt text" in {i["check"] for i in doc["issues"]}) == (lens == "full"))
         assert consultant.to_pdf(doc)[:4] == b"%PDF" and deck.to_pptx(doc)
+
+
+def _har():
+    def e(url, mime="text/html", status=200, post="", t="2026-01-01T00:00:00.000Z"):
+        return dict(startedDateTime=t, time=50, request=dict(method="POST" if post else "GET", url=url, cookies=[], headers=[], postData=dict(text=post) if post else None),
+                    response=dict(status=status, headers=[dict(name="Content-Type", value=mime)], content=dict(mimeType=mime), cookies=[dict(name="_fbp")], bodySize=10), _resourceType="document" if mime == "text/html" else "xhr")
+    return json.dumps(dict(log=dict(entries=[
+        e("https://shop.com/"), e("https://shop.com/cart"), e("https://shop.com/checkout"),
+        e("https://www.facebook.com/tr/?id=1&ev=InitiateCheckout&eid=a", "image/gif"),
+        e("https://shop.com/thank-you"), e("https://www.facebook.com/tr/?id=1&ev=Purchase&eid=b&cd[value]=9&cd[currency]=INR", "image/gif"),
+        e("https://sgtm.shop.com/g/collect?v=2&tid=G-1&en=purchase", "text/plain")]))).encode()
+
+
+def test_har_recording_feeds_the_team_views():
+    from gga import evidence
+    h = evidence.analyze_har(_har(), "j.har")
+    assert h["requests"] == 7 and any(u.endswith("/thank-you") for u in h["pages"])
+    pages = [dict(url=h["cap"]["final_url"], cap=h["cap"], an=h["an"], visited=h["pages"])]
+    la = lenses.analyze("media", pages, {}, {})
+    c = {f["check"]: f for f in la["findings"]}
+    assert c["Meta Purchase value and currency"]["status"] == "PASS" and c["Meta event ID for deduplication"]["status"] == "PASS"
+    assert c["Server-side tagging signal"]["status"] == "PASS"
+    md = "\n".join(str(b) for b in la["sections"][0][1])
+    assert "shop.com/thank-you" in md
+    import pytest
+    with pytest.raises(ValueError):
+        evidence.analyze_har(b"nope")
+
+
+def test_platform_export_shows_server_side_gap_and_journey_pick():
+    from gga import evidence
+    csv_ = "Event name,Connection method,Count\nPurchase,Browser,100\nPurchase,Server,80\nLead,Browser,40\n"
+    r = evidence.analyze_platform_csv(csv_.encode(), "meta-events-manager.csv")
+    c = {f["check"]: f for f in r["findings"]}
+    assert r["platform"] == "Meta" and c["Meta server-side events"]["status"] == "PASS" and "Lead" in r["browser_only"]
+    urls = ["https://x.com/", "https://x.com/cart", "https://x.com/checkout/pay", "https://x.com/order-confirmation", "https://x.com/blog/a"]
+    chosen, note, missing = evidence.pick_journey(urls)
+    assert "https://x.com/cart" in chosen and "Search" in missing and "HAR" in note
+    assert lenses.find_email("name=hero@2x.webp") is None and lenses.find_email("e=a@b.com")

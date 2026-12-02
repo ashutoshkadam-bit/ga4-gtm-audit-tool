@@ -12,6 +12,7 @@ import json
 import re
 from urllib.parse import parse_qsl, urlparse
 
+from . import evidence as ev_mod
 from . import knowledge
 
 LENSES = {"full": "Full audit", "media": "Media team", "clm": "CLM team"}
@@ -206,8 +207,27 @@ CLM_EVENTS = ["sign_up", "login", "generate_lead", "view_item", "search", "add_t
 SDK_MEDIA = {"AppsFlyer", "Adjust", "Branch", "Singular", "Kochava", "Meta App Events", "Google Mobile Ads"}
 SDK_CLM = {"CleverTap", "MoEngage", "WebEngage", "Braze", "OneSignal", "Segment", "Mixpanel", "Amplitude"}
 ENGAGEMENT = "Engagement (push, email, in-app)"
-CMP_COOKIES = re.compile(r"^OptanonConsent$|^OptanonAlertBoxClosed$|^CookieConsent$|^cookieyes-consent$|^didomi_token$|^cmplz_|^euconsent|^usprivacy$|^TCF", re.I)
+CMP_HOSTS = re.compile(r"cookielaw\.org|onetrust\.com|cookiebot\.com|usercentrics\.eu|didomi\.io|hs-banner\.com|trustarc\.com|termly\.io|iubenda\.com|osano\.com|cookieyes\.com|consentmanager\.net|quantcast\.mgr|consent\.cookiefirst|cookiepro\.com|transcend\.io|ketch\.com|sourcepoint|privacy-mgmt\.com", re.I)
+CMP_COOKIES = re.compile(r"^__hs_cookie_cat_pref$|^__hs_opt_out$|^OptanonConsent$|^OptanonAlertBoxClosed$|^CookieConsent$|^cookieyes-consent$|^didomi_token$|^cmplz_|^euconsent|^usprivacy$|^TCF", re.I)
 EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+(?:@|%40)[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+_STATIC_TLD = {"png", "jpg", "jpeg", "gif", "webp", "avif", "svg", "ico", "css", "js", "map", "woff", "woff2", "ttf", "otf", "mp4", "webm", "json", "html", "xml", "pdf", "txt"}
+
+
+def find_email(text):
+    """The first real e-mail address in some text. File names such as hero@2x.webp are not e-mail addresses."""
+    for m in EMAIL_RE.finditer(text or ""):
+        tld = m.group(0).rsplit(".", 1)[-1].lower()
+        dom = re.split(r"@|%40", m.group(0))[-1]
+        if tld in _STATIC_TLD or re.match(r"^\d+x\.", dom, re.I):
+            continue
+        return m
+    return None
+
+
+GOOGLE_HOSTS = ("google-analytics.com", "googletagmanager.com", "doubleclick.net", "google.com", "googleadservices.com", "googlesyndication.com", "gstatic.com")
+SS_VENDORS = re.compile(r"stape\.(io|jp)|addingwell\.com|zaraz|tagging\.|\.analytics\.tags\.|sgtm|jentis|tracking-server", re.I)
+SS_HOST = re.compile(r"^(sgtm[\w-]*|ss|sst|gtm\d*|tags?|tagging|server|collect|metrics|data|events?|analytics|capig|ga|stats)$", re.I)
+LIB_JS = re.compile(r"\.js(\?|$)", re.I)
 ID_KEYS = re.compile(r"^(user_?id|userid|customer_?id|crm_?id|member_?id|account_?id|uid|visitor_?id|profile_?id|login_?state|logged_?in)$", re.I)
 
 
@@ -227,7 +247,7 @@ def media_hits(cap):
                     h = fn(r, _q(u), body)
                 except Exception:  # noqa: BLE001 a parser must never stop the audit
                     h = dict(id="", event="", eid="", value="", currency="", matched=False)
-                h.update(platform=name, phase=r.get("phase", "load"), status=r.get("status"), url=u, failed=bool(r.get("error") or r.get("blocked_reason") or (r.get("status") or 0) >= 400))
+                h.update(platform=name, phase=r.get("phase", "load"), status=r.get("status"), url=u, script=bool(LIB_JS.search(urlparse(u).path or "")) and not h.get("event"), failed=bool(r.get("error") or r.get("blocked_reason") or (r.get("status") or 0) >= 400))
                 out.append(h)
                 break
     return out
@@ -313,6 +333,60 @@ def _tab(ok):
     return "Yes" if ok else "No"
 
 
+def server_side(pages):
+    """Evidence of server-side or first-party tagging in the network logs: [(kind, host, example)]. A browser audit cannot see what a server sends on to
+    an ad platform, but it can see that events go to a first-party or tagging-server address instead of the vendor."""
+    found = {}
+    for p in pages:
+        cap = p.get("cap") or {}
+        page_host = (p.get("an") or {}).get("page_host", "")
+        for r in cap.get("requests", []):
+            host, u = (r.get("host") or "").lower(), r.get("url", "")
+            if not host or host.endswith(GOOGLE_HOSTS):
+                continue
+            path = urlparse(u).path or ""
+            label = host.split(".")[0]
+            kind = ""
+            if re.search(r"/g/collect|/j/collect|/gtag/js|/gtm\.js|/gtag/destination", path) and (r.get("third_party") is not None):
+                kind = "Google tag served or collected from a non-Google address"
+            elif SS_VENDORS.search(host) or SS_VENDORS.search(path):
+                kind = "Tagging-server vendor or edge tagging"
+            elif SS_HOST.match(label) and (r.get("type") or "") in ("XHR", "Fetch", "Ping", "Image", "Other") and page_host and host != page_host and host.endswith(page_host.split(".", 1)[-1] if page_host.count(".") > 1 else page_host):
+                kind = "Likely first-party tagging endpoint"
+            elif "/capig" in path or ("/events/v1" in path and "facebook" not in host):
+                kind = "Meta Conversions API gateway"
+            if kind:
+                found.setdefault((kind, host), u)
+    return [(k, h, u) for (k, h), u in found.items()]
+
+
+# Funnel stage of the media table -> the page stages (from evidence.JOURNEY) where it can be seen
+STAGE_PAGES = {"Page view": ["Home"], "Content or product view": ["Product or detail", "Listing or category"], "Search": ["Search"], "Add to cart": ["Cart", "Product or detail"],
+               "Start checkout": ["Checkout or payment", "Cart"], "Add payment info": ["Checkout or payment"], "Purchase or payment": ["Thank-you or confirmation", "Checkout or payment"],
+               "Lead or application": ["Application or lead form", "Thank-you or confirmation"], "Registration or sign-up": ["Sign-up", "Thank-you or confirmation"]}
+
+
+def _visited(pages):
+    urls = []
+    for p in pages:
+        urls.append(p.get("url", ""))
+        urls += p.get("visited") or []
+    return [u for u in dict.fromkeys(urls) if u]
+
+
+def _journey_table(pages, evidence):
+    """For each funnel stage: which audited or recorded pages look like it, and which sitemap pages could be added to cover it."""
+    seen = _visited(pages)
+    sm = (evidence or {}).get("sitemap") or {}
+    cand = [t["url"] for t in sm.get("templates", [])]
+    rows = []
+    for stage, js in STAGE_PAGES.items():
+        have = [u for u in seen if set(ev_mod.stages_of(u)) & set(js) or (stage == "Page view" and urlparse(u).path in ("", "/"))]
+        add = [u for u in cand if u not in seen and set(ev_mod.stages_of(u)) & set(js)][:2]
+        rows.append([stage, str(len(have)), ", ".join(h[:60] for h in have[:2]) or "none", ", ".join(a[:60] for a in add) or ("-" if have else "none in sitemap: record it as a HAR file")])
+    return rows
+
+
 # ------------------------------------------------------------------------------------------------ media view
 def media(pages, evidence, containers):
     F, B = [], []
@@ -327,15 +401,17 @@ def media(pages, evidence, containers):
             continue
         host = host or (p.get("an") or {}).get("page_host", "")
         hits += media_hits(cap)
-        cookies += _cookie_names(cap)
+        cookies += _cookie_names(cap) + list((cap.get("consent") or {}).get("cookies_after") or [])
         d, g = _layer_events(p)
         dl_all |= d
         ga_all |= g
-    has_cmp = any(CMP_COOKIES.search(c) for c in cookies)
+    has_cmp = any(CMP_COOKIES.search(c) for c in cookies) or any(CMP_HOSTS.search(r.get("host") or "") for p in pages for r in (p.get("cap") or {}).get("requests", []))
     by = collections.defaultdict(list)
     for h in hits:
         by[h["platform"]].append(h)
     cont_n = _in_containers(containers, [(n, rx) for n, rx, _f, _c in _MEDIA_RX])
+    # event hits only: library downloads (fbevents.js and similar) are not events
+    ev_by = {k: [h for h in v if not h.get("script")] for k, v in by.items()}
 
     H(3, "What the media team needs from this site")
     P("Paid media runs on three things: events that reach each platform with the right name, value and identifiers; a click or customer identifier that survives from "
@@ -349,7 +425,7 @@ def media(pages, evidence, containers):
         cks = sorted({c for c in cookies if crx.search(c)})
         if not hs and not cont_n.get(name) and not cks:
             continue
-        evs = collections.Counter(h["event"] for h in hs if h["event"])
+        evs = collections.Counter(h["event"] for h in hs if h["event"] and not h.get("script"))
         ids = sorted({h["id"] for h in hs if h["id"]})
         rows.append([name, "Yes" if hs else "No", str(cont_n.get(name, 0)), ", ".join(ids[:3]) or "-", ", ".join(f"{k} x{v}" for k, v in evs.most_common(6)) or "-",
                      "Yes" if any(h["eid"] for h in hs) else "No" if hs else "-", "Yes" if any(h["value"] and h["currency"] for h in hs) else "No" if hs else "-",
@@ -363,13 +439,16 @@ def media(pages, evidence, containers):
 
     # coverage by stage
     H(3, "Funnel coverage: where each stage is seen")
+    P("Each row shows whether the stage's standard event was seen in the dataLayer, in GA4 and at the media pixels, across every page you audited or recorded.")
     stage_rows = []
     for st in FUNNEL:
         ga_name = st[1]
         stage_rows.append([st[0], ga_name, _tab(ga_name in dl_all), _tab(ga_name in ga_all), _stage_pixels(st, by)])
     T(["Stage", "GA4 name", "In dataLayer", "Sent to GA4", "Seen at media pixels"], stage_rows)
-    P("On a single page only some stages can appear: a landing page shows page views, a product page adds content views, and the purchase appears only on the thank-you page. "
-      "Audit the checkout and thank-you pages (add them through the sitemap or by address) to see the later stages.")
+    H(3, "Journey coverage: which pages stand for each stage")
+    T(["Stage", "Pages audited or recorded", "Examples", "Pages from the sitemap that could be added"], _journey_table(pages, evidence))
+    P("A single page only shows some stages: a landing page shows page views and the purchase appears only on the thank-you page. Choose Funnel pages (one per stage) to have the tool pick "
+      "them from the sitemap, or record the real journey in your browser and upload it as a HAR file to see every stage, including the ones behind a login or a payment.")
 
     # export coverage
     exp = _export_events(evidence)
@@ -381,7 +460,7 @@ def media(pages, evidence, containers):
                           (f"These events that media platforms optimise on are missing from the GA4 export: {', '.join(miss)}." if miss else "Every funnel event media platforms optimise on is present in the GA4 export."), host))
 
     # checks
-    meta_h = by.get("Meta Pixel", [])
+    meta_h = ev_by.get("Meta Pixel", [])
     if meta_h:
         no_eid = [h for h in meta_h if not h["eid"]]
         F.append(_finding("Meta event ID for deduplication", "WARN" if no_eid else "PASS",
@@ -401,7 +480,7 @@ def media(pages, evidence, containers):
                           "Hashed customer data is sent with the pixel." if any(h["matched"] for h in meta_h) else "No hashed customer data (em, ph) is sent with the Meta pixel. Advanced matching and Conversions API customer parameters improve match quality.", host))
         if not any(re.match(r"^_fbp$", c) for c in cookies):
             F.append(_finding("Click and browser IDs kept", "WARN", "Meta hits are sent but the _fbp cookie is not present, so the browser ID is missing from events.", host))
-    gh = by.get("Google Ads", [])
+    gh = ev_by.get("Google Ads", [])
     if gh:
         conv = [h for h in gh if h["event"] == "conversion"]
         if conv:
@@ -418,10 +497,28 @@ def media(pages, evidence, containers):
     for name, hs in by.items():
         late = [h for h in hs if h["phase"] != "after_consent"]
         if late and not has_cmp:
-            F.append(_finding("Media pixels before consent", "WARN", f"{name} sent {len(late)} request(s) on load and no consent platform cookie was found.", host))
+            F.append(_finding("Media pixels before consent", "WARN", f"{name} sent {len(late)} request(s) on load and no consent platform was found (cookie or script).", host))
         bad = [h for h in hs if h["failed"]]
         if bad:
             F.append(_finding("Media pixel requests failing", "WARN", f"{name}: {len(bad)} of {len(hs)} requests failed or were blocked.", host))
+    # server-side and first-party tagging
+    ss = server_side(pages)
+    H(3, "Server-side and first-party tagging")
+    if ss:
+        T(["What was seen", "Host", "Example request"], [[k, h, _cut(u, 90)] for k, h, u in ss[:12]])
+        F.append(_finding("Server-side tagging signal", "PASS", f"{len(ss)} server-side or first-party tagging endpoint(s) seen: {', '.join(sorted({h for _k, h, _u in ss})[:4])}.", host))
+    else:
+        P("No server-side or first-party tagging endpoint was seen, so events appear to go from the browser straight to each vendor. Ad blockers, browser tracking limits and consent "
+          "choices can then remove conversions that a server container or the Conversions API would keep.")
+        F.append(_finding("Server-side tagging signal", "WARN" if by else "INFO",
+                          ("Events go from the browser straight to ad platforms and no server-side or first-party tagging endpoint was seen. Conversions lost to blockers and browser limits cannot be recovered."
+                           if by else "No server-side or first-party tagging endpoint was seen."), host))
+    plat = (evidence or {}).get("platform") or []
+    if plat:
+        H(3, "Server-side events reported by the ad platforms")
+        P("A browser audit cannot see what a server sends to an ad platform, but the platform's own event report can. These files were read from the exports you added.")
+        for pe in plat:
+            T([f"{pe['platform']} event", "Count", "By source"], [[e, f"{n:,}", src] for e, n, src in pe["events"][:40]])
     # apps
     apk = (evidence or {}).get("apk") or {}
     sdks = set((apk.get("facts") or {}).get("sdks") or [])
@@ -434,7 +531,8 @@ def media(pages, evidence, containers):
 
     # checklist
     H(3, "Checklist the media team should confirm")
-    L(["Every campaign objective has a named conversion event, and each name matches the platform's standard event (Meta, TikTok and Pinterest all penalise custom names for optimisation).",
+    L(["Upload each platform's own event report (Meta Events Manager or Google Ads conversion export) in Add evidence to see server-side events and deduplication.",
+       "Every campaign objective has a named conversion event, and each name matches the platform's standard event (Meta, TikTok and Pinterest all penalise custom names for optimisation).",
        "Purchase and lead events send a transaction or lead ID, value and currency, once per order, from the thank-you page or the server.",
        "Meta: pixel and Conversions API both send the same events with the same event_id; domain is verified; the highest-priority conversion is first in Aggregated Event Measurement.",
        "Google Ads: Conversion Linker runs on every page; enhanced conversions are on; Consent Mode v2 passes ad_user_data and ad_personalization; GA4 is linked to Google Ads and the right key events are imported.",
@@ -450,10 +548,16 @@ def media(pages, evidence, containers):
     return F, B
 
 
+def _cut(s, n=90):
+    s = " ".join(str(s).split())
+    return s if len(s) <= n else s[:n - 1] + "..."
+
+
 def _stage_pixels(stage, by):
     """Platforms whose hits include this stage's standard event name."""
     names = []
     pos = {"Meta Pixel": 2, "Pinterest Tag": 4, "TikTok Pixel": 5, "Snap Pixel": 7, "Reddit Pixel": 8}
+    by = {k: [h for h in v if not h.get("script")] for k, v in by.items()}
     for plat, i in pos.items():
         want = {x.strip().lower() for x in re.split(r"[/]", stage[i])}
         if any(h["event"].lower() in want for h in by.get(plat, [])):
@@ -482,7 +586,7 @@ def clm(pages, evidence, containers):
         dl_all |= d
         ga_all |= g
         ids |= set(_id_signals(p))
-    has_cmp = any(CMP_COOKIES.search(c) for c in cookies)
+    has_cmp = any(CMP_COOKIES.search(c) for c in cookies) or any(CMP_HOSTS.search(r.get("host") or "") for p in pages for r in (p.get("cap") or {}).get("requests", []))
     by = collections.defaultdict(list)
     for h in hits:
         by[h["platform"]].append(h)
@@ -515,9 +619,9 @@ def clm(pages, evidence, containers):
     if hits and not has_cmp:
         late = sorted({h["platform"] for h in hits if h["phase"] != "after_consent"})
         if late:
-            F.append(_finding("CLM tools before consent", "WARN", f"{', '.join(late)} contacted their servers on load and no consent platform cookie was found. Profiles, device tokens and behaviour data should wait for the right consent.", host))
+            F.append(_finding("CLM tools before consent", "WARN", f"{', '.join(late)} contacted their servers on load and no consent platform was found (cookie or script). Profiles, device tokens and behaviour data should wait for the right consent.", host))
     for name, hs in by.items():
-        em = [h for h in hs if EMAIL_RE.search(h["url"].split("?", 1)[-1]) and "?" in h["url"]]
+        em = [h for h in hs if "?" in h["url"] and find_email(h["url"].split("?", 1)[-1])]
         if em:
             F.append(_finding("Personal data in CLM request URLs", "WARN", f"{name}: {len(em)} request(s) carry an e-mail address in the web address, where it is stored in logs and caches. Send identifiers in the request body.", host))
         if any(h["failed"] for h in hs):
@@ -564,6 +668,9 @@ def clm(pages, evidence, containers):
         if eng_sdk and "POST_NOTIFICATIONS" not in perms:
             F.append(_finding("Push permission", "WARN", "A push SDK is bundled but the POST_NOTIFICATIONS permission is not declared, so on current Android versions users are never asked and push cannot be delivered.", host))
 
+    H(3, "Journey coverage: which pages stand for each stage")
+    T(["Stage", "Pages audited or recorded", "Examples", "Pages from the sitemap that could be added"], _journey_table(pages, evidence))
+    P("Identity and lifecycle events appear on login, sign-up, checkout and confirmation pages. Upload a HAR recording of a logged-in journey to cover them.")
     H(3, "Checklist the CLM team should confirm")
     L(["One stable customer ID is created at sign-up or first lead, sent as user_id to GA4 and as the external ID to the CDP and engagement tool, and never changes.",
        "Anonymous activity is merged into the known profile on login or lead capture (identify call or equivalent), on web and in the app.",
@@ -651,3 +758,21 @@ knowledge.GUIDES.update({
     "Overlapping engagement SDKs in app": dict(why="Each SDK registers its own token and can send its own push, so people get duplicates.", fix="Keep one engagement SDK in the app.", source=SRC_TP),
     "Push permission": dict(why="From Android 13 an app must declare and request notification permission before it can show push.", fix="Declare POST_NOTIFICATIONS and ask after the user has seen value.", source=SRC_GA4EV),
 })
+
+
+for _p in ("Meta", "Google Ads", "Ad platform"):
+    META[f"{_p} server-side events"] = ("Media", "Tag management", "M", f"The {_p} event report shows server events next to browser events for every conversion event.")
+    META[f"{_p} events with no server copy"] = ("Media", "Tag management", "M", f"Each conversion event reaches {_p} from the browser and the server with one shared event ID.")
+    META[f"{_p} browser and server overlap"] = ("Media", "Tag management", "S", "Every event that arrives from both sources shows deduplication above 90 percent.")
+    META[f"{_p} deduplication rate"] = ("Media", "Tag management", "M", "Deduplication of overlapping browser and server events is above 90 percent.")
+    META[f"{_p} event match quality"] = ("Media", "Marketing", "M", "Event match quality for every key event is 6 or higher.")
+    for _k, _w, _f in (("server-side events", "Server events recover conversions that ad blockers, browser limits and consent choices remove from the browser.", "Send server events through the Conversions API or a server container, with one shared event ID per event."),
+                       ("events with no server copy", "A conversion that only the browser reports is lost whenever the browser blocks it.", "Add a server copy for each conversion event and share the event ID."),
+                       ("browser and server overlap", "Events that arrive from both sources are counted twice unless they share an event ID.", "Pass the same event ID from the page to the server and check deduplication in the platform."),
+                       ("deduplication rate", "A low deduplication rate means the same conversion is being counted more than once.", "Make the event name and event ID identical in the browser and server events."),
+                       ("event match quality", "Low match quality means the platform cannot tie events to people, which weakens attribution and delivery.", "Send hashed e-mail and phone, the browser ID and the click ID with each server event.")):
+        knowledge.GUIDES[f"{_p} {_k}"] = dict(why=_w, fix=_f, source=SRC_DEDUP)
+META["Server-side tagging signal"] = ("Media", "Tag management", "L", "Events reach ad platforms through a server container or first-party endpoint, verified in the network log.")
+knowledge.GUIDES["Server-side tagging signal"] = dict(
+    why="Sending events from a server you control, on your own domain, recovers conversions that ad blockers and browser tracking limits remove, and lets you control what is shared with each platform.",
+    fix="Set up a server-side Tag Manager container on a first-party subdomain and the platforms' server APIs (Meta Conversions API, Google Ads and GA4 server events), sharing one event ID per event.", source=SRC_STAPE)

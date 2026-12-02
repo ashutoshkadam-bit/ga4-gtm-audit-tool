@@ -6,7 +6,7 @@ import json
 import pandas as pd
 import streamlit as st
 
-from gga import auth, consultant, deck, fulldata, knowledge, log, pageanalysis, pagecapture, report, site, techdb, ui, workflow
+from gga import auth, consultant, deck, fulldata, knowledge, lenses, log, pageanalysis, pagecapture, report, site, techdb, ui, workflow
 
 S = st.session_state
 WEB = auth.is_web()
@@ -167,9 +167,9 @@ ui.metrics([("Requests", nw["total_requests"], "network calls"), ("Transferred",
             ("Cookies", len(cap.get("cookies", [])), "set during the visit"),
             ("Source", "Extension" if cap.get("source") == "extension" else "Browser", "how it was captured")], key="pa_kpi")
 
-(t_over, t_tech, t_tags, t_net, t_con, t_ck, t_perf, t_sec, t_find, t_dl) = st.tabs(
+(t_over, t_tech, t_tags, t_net, t_con, t_ck, t_perf, t_sec, t_find, t_team, t_dl) = st.tabs(
     ["Overview", "Technologies", "Tags and hits", "Network", "Console", "Cookies and storage", "Performance",
-     "Headers, CDN and security", "Findings and fixes", "Download"])
+     "Headers, CDN and security", "Findings and fixes", "Media and CLM", "Download"])
 
 with t_over:
     st.markdown(f"**{cap.get('title') or '(no title)'}**  \n{cap.get('final_url')}  ·  HTTP {cap.get('status')}  ·  "
@@ -336,6 +336,14 @@ with t_find:
                 st.markdown(f"**Source:** [{g['source'][0]}]({g['source'][1]})")
     st.caption("These findings are also added to the reports on the main page.")
 
+with t_team:
+    _pg = [dict(url=cap.get("final_url", ""), cap=cap, an=an)]
+    _m, _c = st.tabs(["Media team", "CLM team"])
+    with _m:
+        ui.render_blocks(lenses.analyze("media", _pg, None, {})["sections"][0][1])
+    with _c:
+        ui.render_blocks(lenses.analyze("clm", _pg, None, {})["sections"][0][1])
+
 with t_dl:
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M")
     host = an["page_host"] or "page"
@@ -348,9 +356,13 @@ with t_dl:
                        f"page-audit-{host}-{stamp}.html", "text/html")
     d4.download_button("Network log (.csv)", ndf.to_csv(index=False).encode("utf-8-sig"), f"network-{host}-{stamp}.csv", "text/csv")
     st.markdown("**Complete report**: executive summary, every page detail and every check, issue register, evidence, fixes, roadmap and acceptance tests.")
-    if st.button("Build the complete report files", key="pa_build", type="primary", icon=":material/description:"):
+    lens = st.segmented_control("Report for", list(lenses.LENSES), format_func=lenses.LENSES.get, default="full", key="pa_lens",
+                                help="Full audit covers everything. Media and CLM keep the checks each team needs and add that team's view.") or "full"
+    if st.button(f"Build the {lenses.LENSES[lens].lower()} report files", key=f"pa_build_{lens}", type="primary", icon=":material/description:"):
         with st.spinner("Building the PDF, HTML, Markdown, PowerPoint and Excel files..."):
-            doc = consultant.build(F, dict(url=cap.get("final_url", "")), cap, an, {}, dict(complete=True, pages=[dict(url=cap.get("final_url", ""), cap=cap, an=an)]))
+            _pg = [dict(url=cap.get("final_url", ""), cap=cap, an=an)]
+            la = lenses.analyze(lens, _pg, None, {})
+            doc = consultant.build(F, dict(url=cap.get("final_url", "")), cap, an, {}, dict(complete=True, pages=_pg, lens=lens, lens_sections=la["sections"], lens_findings=la["findings"]))
             files = {}
             for label, ext, fn, mime in (("PDF", "pdf", lambda: consultant.to_pdf(doc), "application/pdf"), ("HTML", "html", lambda: consultant.to_html(doc), "text/html"),
                                          ("Markdown", "md", lambda: consultant.to_markdown(doc).encode("utf-8"), "text/markdown"),
@@ -358,7 +370,7 @@ with t_dl:
                                          ("Excel (all data)", "xlsx", lambda: fulldata.to_xlsx(F, [dict(url=cap.get("final_url", ""), cap=cap, an=an)], None, []),
                                           "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")):
                 try:
-                    files[label] = (fn(), f"complete-report-{host}-{stamp}.{ext}", mime)
+                    files[label] = (fn(), f"{ {'full': 'complete', 'media': 'media', 'clm': 'clm'}[lens] }-report-{host}-{stamp}.{ext}", mime)
                 except Exception as e:  # noqa: BLE001
                     files[label] = (None, str(e)[:120], mime)
             S["pa_files"] = files

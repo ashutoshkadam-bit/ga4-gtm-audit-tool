@@ -63,14 +63,19 @@ with st.expander("Add evidence (optional): sitemap, Tag Manager exports, GA4 eve
     e1, e2 = st.columns([3, 2])
     sitemap_in = e1.text_input("Sitemap or site address", key="ask_sitemap", placeholder="https://www.example.com/sitemap.xml (or just the site address)",
                                help="The tool reads robots.txt and the sitemap, groups the pages into templates and picks pages to audit.")
-    pages_mode = e2.radio("Which pages", ["Top and template pages (recommended)", "All pages"], key="ask_pages_mode",
-                          help="Template pages: the home page plus one page for each kind of page, biggest kinds first. All pages: every page in the sitemap, up to the limit you set.")
+    pages_mode = e2.radio("Which pages", ["Top and template pages (recommended)", "Funnel pages (one per stage)", "All pages"], key="ask_pages_mode",
+                          help="Template pages: the home page plus one page for each kind of page, biggest kinds first. Funnel pages: one page per journey stage (home, listing, product, search, cart, checkout, lead form, sign-up, login, thank-you). All pages: every page in the sitemap, up to the limit you set.")
     sitemap_file = e1.file_uploader("Or upload a sitemap (.xml or .xml.gz)", type=["xml", "gz"], key="ask_sitemap_file",
                                     help="Plain or compressed. If it is an index, the tool reads the sitemaps it lists.")
     n1, n2 = st.columns(2)
     top_n = n1.slider("How many template pages", 3, 60, 10, key="ask_top_n", disabled=pages_mode.startswith("All"))
     all_n = n2.number_input("Page limit when auditing all pages", 1, evidence.MAX_PAGES, evidence.ALL_CAP, key="ask_all_n", disabled=not pages_mode.startswith("All"),
                             help=f"Each page takes about 10 to 20 seconds in a real browser, so 100 pages is roughly 20 to 30 minutes. Up to {evidence.MAX_PAGES} per run.")
+    h1, h2 = st.columns(2)
+    har_files = h1.file_uploader("Recorded journey (.har)", type=["har", "json"], accept_multiple_files=True, key="ask_har_files",
+                                 help="Record a real journey (search, cart, checkout, thank-you, even behind a login) in your browser: DevTools, Network, tick Preserve log, then Save all as HAR. The media and CLM views read every stage of it.")
+    plat_files = h2.file_uploader("Ad platform event reports (.csv)", type=["csv"], accept_multiple_files=True, key="ask_plat_files",
+                                  help="An export of the event table from Meta Events Manager or Google Ads conversions, with event, count and source (browser or server). It shows the server-side events a browser audit cannot see.")
     u1, u2, u3 = st.columns(3)
     gtm_files = u1.file_uploader("Tag Manager exports (.json)", type=["json"], accept_multiple_files=True, key="ask_gtm_files",
                                  help="In Tag Manager: Admin, Export Container. Audited offline, no sign-in needed. You can add several.")
@@ -234,7 +239,7 @@ def gather_evidence(plan):
             sm = evidence.load_sitemap((sitemap_in or "").strip(), seed=sitemap_file.getvalue() if sitemap_file is not None else None)
         notes += sm["notes"]
         if sm["urls"]:
-            mode = "all" if pages_mode.startswith("All") else "templates"
+            mode = "all" if pages_mode.startswith("All") else "journey" if pages_mode.startswith("Funnel") else "templates"
             picked, note = evidence.pick_pages(sm["urls"], mode, int(all_n) if mode == "all" else top_n)
             if note:
                 notes.append(note)
@@ -242,7 +247,7 @@ def gather_evidence(plan):
             plan["max_pages"] = len(plan["urls"])
             if "page" not in plan["scopes"]:
                 plan["scopes"].append("page")
-            plan["lines"].append(f"Read the sitemap ({len(sm['urls'])} pages), then audit {len(picked)} page(s) chosen as {'the first pages' if mode == 'all' else 'one per template'}.")
+            plan["lines"].append(f"Read the sitemap ({len(sm['urls'])} pages), then audit {len(picked)} page(s) chosen as {'the first pages' if mode == 'all' else 'one per funnel stage' if mode == 'journey' else 'one per template'}.")
             ev["sitemap"] = dict(source=sm["source"], total=len(sm["urls"]), templates=evidence.group_templates(sm["urls"]), mode=mode, audited=picked)
     F, conts = [], {}
     for f in gtm_files or []:
@@ -270,7 +275,25 @@ def gather_evidence(plan):
             plan["lines"].append("Review the Android app package for SDKs, permissions and consent.")
         except ValueError as e:
             notes.append(f"{apk_file.name}: {e}")
-    has = bool(ev.get("sitemap") or ev.get("gtm") or evs or ev.get("apk"))
+    hars = []
+    for f in har_files or []:
+        try:
+            hars.append(evidence.analyze_har(f.getvalue(), f.name))
+        except ValueError as e:
+            notes.append(f"{f.name}: {e}")
+    if hars:
+        plan["lines"].append(f"Read {len(hars)} recorded journey file(s) ({sum(h['requests'] for h in hars):,} requests).")
+    ev["har"] = hars
+    plats = []
+    for f in plat_files or []:
+        try:
+            plats.append(evidence.analyze_platform_csv(f.getvalue(), f.name))
+        except ValueError as e:
+            notes.append(f"{f.name}: {e}")
+    if plats:
+        plan["lines"].append(f"Read {len(plats)} ad platform event report(s) for server-side events.")
+    ev["platform"] = plats
+    has = bool(ev.get("sitemap") or ev.get("gtm") or evs or ev.get("apk") or hars or plats)
     return (ev if has else None), notes
 
 
@@ -352,20 +375,11 @@ def evidence_findings(ev):
     for e in ev.get("events") or []:
         out += e["findings"]
     out += (ev.get("apk") or {}).get("findings", [])
+    for h in ev.get("har") or []:
+        out += h["findings"]
+    for pe in ev.get("platform") or []:
+        out += pe["findings"]
     return out
-
-
-def render_blocks(blocks):
-    """Shows a team view (blocks from gga.lenses) on screen."""
-    for b in blocks:
-        if b[0] == "h":
-            st.markdown(f"{'#' * (b[1] + 1)} {b[2]}")
-        elif b[0] == "p":
-            st.markdown(b[1])
-        elif b[0] == "ul":
-            st.markdown(chr(10).join(f"- {x}" for x in b[1]))
-        elif b[0] == "table":
-            st.dataframe(pd.DataFrame(b[2], columns=b[1]), width="stretch", hide_index=True)
 
 
 def full_report(F, key, cap=None, an=None, conts=None, ev=None, url="", more=None, lens="full"):
@@ -433,6 +447,16 @@ if EV:
         t2.dataframe(pd.DataFrame(e["streams"], columns=["stream", "event rows", "distinct events"]), width="stretch", hide_index=True)
         t3.dataframe(pd.DataFrame(e["events"], columns=["event", "rows"]), width="stretch", hide_index=True)
         ui.summary_block(e["findings"], f"GA4 events: {e['name']}", f"ask_ev_csv_{i}")
+    for h in EV.get("har") or []:
+        st.markdown(f"**Recorded journey** `{h['name']}`: {h['requests']:,} requests across {len(h['pages'])} page(s).")
+        if h["pages"]:
+            st.dataframe(pd.DataFrame(dict(page=h["pages"])), width="stretch", hide_index=True)
+        ui.summary_block(h["findings"], f"Recorded journey: {h['name']}", f"ask_ev_har_{h['name']}")
+    for pe in EV.get("platform") or []:
+        st.markdown(f"**{pe['platform']} event report** `{pe['name']}`: {sum(pe['by_source'].values()):,} events. By source: "
+                    + (", ".join(f"{k} {v:,}" for k, v in pe["by_source"].items()) or "n/a") + ".")
+        st.dataframe(pd.DataFrame(pe["events"], columns=["event", "count", "by source"]), width="stretch", hide_index=True)
+        ui.summary_block(pe["findings"], f"{pe['platform']} event report", f"ask_ev_plat_{pe['name']}")
     if EV.get("apk"):
         a = EV["apk"]["facts"]
         st.markdown(f"**Android app** `{a['package'] or a['name']}`: {a['size_mb']} MB, {len(a['sdks'])} SDK(s), {len(a['permissions'])} permission(s).")
@@ -483,18 +507,20 @@ if R["account"]:
 # ------------------------------------------------------------------------------------------------ team views
 if R["pages"] or EV:
     _pages = [dict(url=p["url"], cap=p["cap"], an=p["an"]) for p in R["pages"] if p.get("cap")]
+    _pages += [dict(url=h["cap"]["final_url"], cap=h["cap"], an=h["an"], visited=h["pages"]) for h in (EV or {}).get("har") or []]
     _conts = {}
     for p in R["pages"]:
         _conts.update(p["containers"])
     if EV and EV.get("gtm"):
         _conts.update(EV["gtm"]["containers"])
-    if _pages or (EV and (EV.get("events") or EV.get("apk"))):
+    if _pages or (EV and (EV.get("events") or EV.get("apk") or EV.get("platform"))):
         ui.section("teams", "98", "Team views", "What the media team and the CLM team need, read from the same audit.")
         _t1, _t2 = st.tabs(["Media team", "CLM team"])
         with _t1:
-            render_blocks(lenses.analyze("media", _pages, EV, _conts)["sections"][0][1])
+            ui.render_blocks(lenses.analyze("media", _pages, EV, _conts)["sections"][0][1])
+            st.caption("Server-side events cannot be seen from a browser. Add an ad platform event report in Add evidence to include them.")
         with _t2:
-            render_blocks(lenses.analyze("clm", _pages, EV, _conts)["sections"][0][1])
+            ui.render_blocks(lenses.analyze("clm", _pages, EV, _conts)["sections"][0][1])
 
 ui.section("complete", "99", "Download the complete report", "One file from start to end: summary, every finding, every page, export, events file and app, "
            "the full outline, all checks including passed ones, and the fix plan.")
@@ -506,6 +532,9 @@ for p in R["pages"]:
 allF += evidence_findings(EV)
 if EV and EV.get("gtm"):
     allC.update(EV["gtm"]["containers"])
+for h in (EV or {}).get("har") or []:
+    pg.append(dict(url=h["cap"]["final_url"], cap=h["cap"], an=h["an"], root=None, limited=False, visited=h["pages"]))
+    allF += []
 more = dict(pages=pg)
 if R["containers"]:
     more["containers_root"] = R["containers"]["root"]
@@ -518,7 +547,7 @@ if R["account"]:
     allF += R["account"]["findings"]
     more["account"] = R["account"]["findings"]
 first = R["pages"][0] if R["pages"] else None
-if allF or pg:
+if allF or pg or (EV and EV.get("platform")):
     LENS = st.segmented_control("Report for", list(lenses.LENSES), format_func=lenses.LENSES.get, default="full", key="ask_lens",
                                 help="Full audit covers everything. Media and CLM keep the checks each team needs and add that team's view.") or "full"
     full_report(allF, "all", first["cap"] if first else None, first["an"] if first else None, allC, EV, first["url"] if first else "", more, LENS)
