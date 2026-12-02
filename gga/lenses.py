@@ -369,6 +369,42 @@ def server_side(pages):
     return [(k, h, u) for (k, h), u in found.items()]
 
 
+SERVER_COOKIES = re.compile(r"^(FPID|FPLC|_ga|_ga_[A-Z0-9]+|_fbp|_fbc|_gcl_au|_gcl_aw|_ttp|_scid|_pin_unauth)$")
+VENDOR_HOSTS = re.compile(r"(facebook|fbcdn|google|doubleclick|googleadservices|googletagmanager|tiktok|pinterest|pinimg|snapchat|sc-static|linkedin|licdn|reddit|twitter|ads-twitter|bing|clarity)", re.I)
+
+
+def server_proof(pages):
+    """Evidence from the browser that a server copy of the events exists, even though the server's own traffic cannot be seen.
+    Returns dict(handoff=[(event id, host, platform)], cookies=[(name, host)]).
+    handoff: an event ID sent to a Meta or TikTok pixel also appears in a request to a non-vendor address, so the same ID is being passed to the site's own
+             endpoint, which is how a server container or the Conversions API deduplicates against the browser event.
+    cookies: analytics or ad cookies marked HttpOnly (JavaScript cannot create those), or Google's FPID, so a server is setting them (a server container
+             with first-party cookie management)."""
+    handoff, cookies = [], []
+    for p in pages:
+        cap = p.get("cap") or {}
+        reqs = cap.get("requests", [])
+        eids = {}
+        for h in media_hits(cap):
+            e = str(h.get("eid") or "")
+            if len(e) >= 8:
+                eids[e] = h["platform"]
+        if eids:
+            for r in reqs:
+                host = (r.get("host") or urlparse(r.get("url", "")).netloc or "").lower()
+                if not host or VENDOR_HOSTS.search(host):
+                    continue
+                blob = (r.get("url", "") or "") + " " + (r.get("post") or "")
+                for e, plat in eids.items():
+                    if e in blob and (e, host) not in [(a, b) for a, b, _c in handoff]:
+                        handoff.append((e, host, plat))
+        for c in cap.get("cookies", []):
+            n = c.get("name", "")
+            if SERVER_COOKIES.match(n) and (c.get("httpOnly") or n in ("FPID", "FPLC")) and (n, c.get("domain", "")) not in cookies:
+                cookies.append((n, c.get("domain", "")))
+    return dict(handoff=handoff, cookies=cookies)
+
+
 # Funnel stage of the media table -> the page stages (from evidence.JOURNEY) where it can be seen
 STAGE_PAGES = {"Page view": ["Home"], "Content or product view": ["Product or detail", "Listing or category"], "Search": ["Search"], "Add to cart": ["Cart", "Product or detail"],
                "Start checkout": ["Checkout or payment", "Cart"], "Add payment info": ["Checkout or payment"], "Purchase or payment": ["Thank-you or confirmation", "Checkout or payment"],
@@ -522,6 +558,20 @@ def media(pages, evidence, containers):
         F.append(_finding("Server-side tagging signal", "WARN" if by else "INFO",
                           ("Events go from the browser straight to ad platforms and no server-side or first-party tagging endpoint was seen. Conversions lost to blockers and browser limits cannot be recovered."
                            if by else "No server-side or first-party tagging endpoint was seen."), host))
+    sp = server_proof(pages)
+    H(3, "Proof of a server copy, seen from the browser")
+    if sp["handoff"] or sp["cookies"]:
+        if sp["handoff"]:
+            T(["Event ID", "Also sent to", "Pixel it came from"], [[e[:18], h, pl] for e, h, pl in sp["handoff"][:10]])
+        if sp["cookies"]:
+            T(["Cookie", "Domain"], [[n, d] for n, d in sp["cookies"][:10]])
+        P("The first table shows an event ID that went to an ad pixel and also to the site's own address, which is how a server copy is matched to the browser event. "
+          "The second shows cookies that only a server can set. Neither shows what the server sent on to the ad platform, but both are evidence that a server copy exists.")
+        F.append(_finding("Server-side proof", "PASS", f"{len(sp['handoff'])} event ID(s) were also sent to the site's own address and {len(sp['cookies'])} cookie(s) were set by a server. "
+                          "A server copy of the events very likely exists.", host))
+    else:
+        P("No event ID was seen going to the site's own address and no server-set analytics cookie was found. This does not prove there is no server copy: it may be sent without a shared "
+          "event ID, which is the case Meta cannot deduplicate. Add the platform's event report to confirm.")
     srv = [(c.get("id", k), c["server"]) for k, c in (containers or {}).items() if c.get("server")]
     if srv:
         H(3, "Server containers read")
@@ -786,6 +836,8 @@ for _p in ("Meta", "Google Ads", "Ad platform"):
                        ("deduplication rate", "A low deduplication rate means the same conversion is being counted more than once.", "Make the event name and event ID identical in the browser and server events."),
                        ("event match quality", "Low match quality means the platform cannot tie events to people, which weakens attribution and delivery.", "Send hashed e-mail and phone, the browser ID and the click ID with each server event.")):
         knowledge.GUIDES[f"{_p} {_k}"] = dict(why=_w, fix=_f, source=SRC_DEDUP)
+META["Server-side proof"] = ("Media", "Tag management", "S", "The same event ID reaches the pixel and the site's own server address for each conversion event.")
+knowledge.GUIDES["Server-side proof"] = dict(why="A server copy of an event only recovers conversions if it carries the same event ID as the browser event.", fix="Pass the browser event ID to the server and send it with the server event.", source=SRC_DEDUP)
 META["Server-side tagging signal"] = ("Media", "Tag management", "L", "Events reach ad platforms through a server container or first-party endpoint, verified in the network log.")
 knowledge.GUIDES["Server-side tagging signal"] = dict(
     why="Sending events from a server you control, on your own domain, recovers conversions that ad blockers and browser tracking limits remove, and lets you control what is shared with each platform.",

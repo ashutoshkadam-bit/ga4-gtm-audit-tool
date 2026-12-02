@@ -70,6 +70,9 @@ with st.expander("Options"):
     attach = "" if WEB else st.text_input("Use my own Chrome (optional)", key="ask_attach", placeholder="http://localhost:9222",
                                           help="Advanced, this computer only. Start Chrome once with:  chrome.exe --remote-debugging-port=9222 --user-data-dir=C:/gga-chrome  then enter http://localhost:9222. "
                            "The audit then opens a tab in your own Chrome (your real address, cookies and fingerprint) so sites see an ordinary visit. Log in or pass any check there first if a site asks.")
+    explore = st.checkbox("Explore the page by clicking harmless controls", False, key="ask_explore",
+                          help="Clicks up to 12 tabs, menus, accordions, filters, sliders and add-to-cart buttons so events that only fire on interaction show up. "
+                               "It never submits a form, signs in, pays or deletes, and it returns to the page if a click leaves it. Adds about 30 seconds per page.")
     like_me = o6.checkbox("Look like my browser", True, help="The audit's browser uses your own browser's user agent and language, so sites treat it like a normal visit instead of a robot.")
 with st.expander("Add evidence (optional): sitemap, Tag Manager exports, GA4 events, Android app"):
     st.caption("Each item makes the audit and the full report more complete. Nothing is uploaded anywhere except into this audit. Files are read, never run.")
@@ -100,7 +103,7 @@ with st.expander("Add evidence (optional): sitemap, Tag Manager exports, GA4 eve
                                      "and reads it like an uploaded recording. Use test values only, never a real password or card.")
     session_file = st.file_uploader("Saved login session for the recorded journey (.json, optional)", type=["json"], key="ask_session_file",
                                     help="To audit pages behind a sign-in without giving the tool a password: sign in once in your own browser, then save the session "
-                                         "(npx playwright codegen --save-storage=auth.json https://your-site) or export cookies with a browser extension, and upload the file. "
+                                         "(python scripts/save_login.py https://your-site/login opens a browser where you sign in yourself, or npx playwright codegen --save-storage=auth.json) or export cookies with a browser extension, and upload the file. "
                                          "It is used only inside the recording browser for this audit, and only for addresses written in the steps above.")
     u1, u2, u3 = st.columns(3)
     gtm_files = u1.file_uploader("Tag Manager exports (.json)", type=["json"], accept_multiple_files=True, key="ask_gtm_files",
@@ -176,7 +179,7 @@ def run_page(url, plan, auditor):
         try:
             cap = pagecapture.capture(url, device=device, wait_s=wait_s, scroll=True, consent="accept" if plan["consent"] else "none",
                                       allow_private=False if WEB else False, progress=lambda m: status.write(m),
-                                      user_agent=ui.browser_identity()[0] if like_me else "", accept_language=ui.browser_identity()[1] if like_me else "", attach_url=attach)
+                                      user_agent=ui.browser_identity()[0] if like_me else "", accept_language=ui.browser_identity()[1] if like_me else "", attach_url=attach, explore=explore)
         except pagecapture.BrowserUnavailable:
             status.write("No browser is available on this server, so a limited check runs instead (page HTML and the published containers).")
             lim = site.scan_url(url, known_containers=None, known_ga4=None)

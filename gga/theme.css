@@ -119,7 +119,7 @@ div[data-testid="stMarkdownContainer"] .gga-ask h2 { font-size:2.1rem; font-weig
 [data-testid="stElementContainer"]:has(.gga-step) { min-height:28px; height:auto !important; padding-top:var(--sp-2); }
 .gga-step { display:flex; align-items:center; gap:var(--sp-2); font-size:.78rem; font-weight:600; color:var(--c-ink); text-transform:uppercase; letter-spacing:.05em; margin:0; line-height:20px; }
 .gga-step i { font-style:normal; font-family:var(--f-mono); width:20px; height:20px; flex:none; border-radius:50%; background:var(--c-primary); color:#fff; display:inline-flex; align-items:center; justify-content:center; font-size:.7rem; letter-spacing:0; }
-div[data-testid="stMarkdownContainer"] p.gga-hint, .gga-hint { color:var(--c-mute); font-size:.85rem; margin:0; }
+div[data-testid="stMarkdownContainer"] p.gga-hint, .gga-hint { color:var(--c-mute); font-size:.85rem; margin:0 0 var(--sp-2); }
 .gga-trust { margin-bottom:var(--sp-4); display:flex; flex-wrap:wrap; gap:var(--sp-2) var(--sp-6); color:var(--c-mute); font-size:.82rem; padding-top:var(--sp-3); border-top:1px solid var(--c-line); }
 .gga-trust b { color:var(--c-ink); font-weight:600; }
 [class*="st-key-ask_q"] input { font-size:1.02rem; min-height:48px; padding:0 var(--sp-4); }

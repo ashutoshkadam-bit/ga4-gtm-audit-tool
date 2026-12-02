@@ -210,8 +210,56 @@ def _globals_to_probe():
     return sorted(names)
 
 
+EXPLORE_DENY = re.compile(r"buy|pay|checkout|check out|order|purchase|delete|remove|sign ?out|log ?out|log ?in|sign ?in|sign ?up|register|subscribe|submit|send|confirm|"
+                          r"download|unsubscribe|cancel|apply|redeem|place|book now|donate|continue|next|post|publish|upload|reset|password|account|delivery|address", re.I)
+EXPLORE_OK = re.compile(r"menu|tab|filter|sort|size|colou?r|view|more|show|expand|details|description|specification|reviews|faq|play|video|zoom|next slide|prev|wishlist|save|"
+                        r"compare|share|add to (cart|bag|basket)|search|open|close|toggle|accordion|read", re.I)
+EXPLORE_JS = r"""() => {
+  const out = []; const seen = new Set();
+  const vis = e => { const r = e.getBoundingClientRect(); const cs = getComputedStyle(e); return r.width > 8 && r.height > 8 && cs.visibility !== 'hidden' && cs.display !== 'none' && r.top < innerHeight * 3; };
+  for (const e of document.querySelectorAll('button, [role=button], [role=tab], summary, [aria-expanded], [aria-haspopup], input[type=button]')) {
+    if (!vis(e) || e.disabled || e.closest('form[action*=login i], form[action*=signin i], [type=password]') || e.type === 'submit') continue;
+    const label = (e.getAttribute('aria-label') || e.innerText || e.value || e.title || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+    if (!label || seen.has(label)) continue;
+    seen.add(label); out.push({label, i: out.length}); e.setAttribute('data-gga-x', String(out.length - 1));
+    if (out.length >= 60) break;
+  }
+  return out;
+}"""
+
+
+def explore_page(page, start_url, progress, budget_s=35, max_clicks=12):
+    """Clicks harmless controls (tabs, menus, accordions, filters, sliders, add to cart) so events that only fire on interaction show up in the network log.
+    Never submits a form, signs in, pays or deletes, and goes back if a click leaves the page. Returns the labels that were clicked."""
+    clicked = []
+    t0 = time.time()
+    try:
+        cands = page.evaluate(EXPLORE_JS)
+    except Exception:  # noqa: BLE001
+        return clicked
+    pick = [c for c in cands if EXPLORE_OK.search(c["label"]) and not EXPLORE_DENY.search(c["label"].replace("add to cart", "").replace("add to bag", "").replace("add to basket", ""))]
+    for c in pick[:max_clicks * 2]:
+        if len(clicked) >= max_clicks or time.time() - t0 > budget_s:
+            break
+        try:
+            loc = page.locator(f'[data-gga-x="{c["i"]}"]').first
+            if not loc.count() or not loc.is_visible():
+                continue
+            progress(f"Exploring: {c['label']}")
+            loc.click(timeout=1500, no_wait_after=True)
+            page.wait_for_timeout(700)
+            clicked.append(c["label"])
+            if page.url.split("#")[0] != start_url.split("#")[0]:
+                page.goto(start_url, wait_until="domcontentloaded", timeout=15000)  # a click left the page: return to it
+                page.wait_for_timeout(800)
+                break
+        except Exception:  # noqa: BLE001
+            continue
+    return clicked
+
+
 def capture(url, device="desktop", wait_s=8, scroll=True, consent="none", timeout_s=60, allow_private=False,
-            progress=lambda msg: None, user_agent="", accept_language="", attach_url=""):
+            progress=lambda msg: None, user_agent="", accept_language="", attach_url="", explore=False):
     """Loads url and returns a capture dict. consent: 'none' or 'accept' (also test behaviour after clicking accept)."""
     from playwright.sync_api import TimeoutError as PWTimeout, sync_playwright
 
@@ -393,6 +441,12 @@ def capture(url, device="desktop", wait_s=8, scroll=True, consent="none", timeou
                 except Exception:  # noqa: BLE001
                     pass
 
+        explored = []
+        if explore and not nav_error and left() > 12:
+            state["phase"] = "explore"
+            explored = explore_page(page, page.url, progress, budget_s=min(35, left() - 8))
+            state["phase"] = "load"
+
         def snapshot():
             try:
                 return page.evaluate(COLLECT_SCRIPT, _globals_to_probe())
@@ -476,7 +530,7 @@ def capture(url, device="desktop", wait_s=8, scroll=True, consent="none", timeou
         schema=SCHEMA, source="playwright", url=url, final_url=final_url, started=datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S") + "Z",
         seconds=round(time.time() - t_start, 1), device=device, user_agent=ua, nav_error=nav_error,
         status=main_resp.status if main_resp else None, doc_headers=doc_headers, requests=requests,
-        requests_dropped=state["dropped"], console=console, errors=errors, cookies=cookies_before,
+        explored=explored, requests_dropped=state["dropped"], console=console, errors=errors, cookies=cookies_before,
         storage=collected.get("storage", {}), globals=collected.get("globals", []), perf=collected.get("perf", {}),
         datalayer=collected.get("dataLayer", []), title=collected.get("title", ""), lang=collected.get("lang", ""),
         scripts=collected.get("scripts", []), meta=collected.get("meta", []), iframes=collected.get("iframes", []),

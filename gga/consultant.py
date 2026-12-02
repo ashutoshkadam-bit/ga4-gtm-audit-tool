@@ -218,6 +218,16 @@ knowledge.GUIDES.setdefault("Personal data in tracking URLs", dict(
     source=("Analytics Help: Best practices to avoid sending PII", knowledge.GA + "6366369")))
 
 
+PLATFORM_ONLY = re.compile(r"server-side events|events with no server copy|browser and server overlap|deduplication rate|event match quality|Server-side tagging signal|Server-side proof", re.I)
+
+
+def basis(check, has_platform=False):
+    """Where the evidence for a finding comes from: the site itself, or the ad platform's own numbers."""
+    if PLATFORM_ONLY.search(check):
+        return "Platform data" if has_platform else "Inferred from the site; platform data needed to confirm"
+    return "Confirmed from the site"
+
+
 def filter_for_lens(findings, lens):
     """Findings that matter to one team (media or clm). Any other value keeps everything."""
     keep = lenses.LENS_AREAS.get(lens)
@@ -363,7 +373,8 @@ def build(findings, meta=None, cap=None, an=None, containers=None, extra=None):
     ar = areas
     T(["Area", "Rating", "Why"], [[a["area"], f"{a['rating']} ({a['score']})", _why_area(a["area"], a)] for a in ar] or [["All", overall, "No checks ran."]])
     H(3, "Issue register")
-    T(["ID", "Severity", "Finding", "Owner", "Effort"], [[i["id"], "Legal" if i["legal"] else i["sev"], i["check"], i["owner"], i["effort"]] for i in iss] or [["-", "-", "No issues", "-", "-"]])
+    hp = bool(((extra or {}).get("evidence") or {}).get("platform"))
+    T(["ID", "Severity", "Finding", "Basis", "Owner", "Effort"], [[i["id"], "Legal" if i["legal"] else i["sev"], i["check"], basis(i["check"], hp), i["owner"], i["effort"]] for i in iss] or [["-", "-", "No issues", "-", "-", "-"]])
     P(f"Effort: {EFFORT}.")
 
     # 2 scope
@@ -557,6 +568,11 @@ def _complete(B, findings, extra, containers):
         if p.get("limited") or not cap:
             P("This page had a limited check only (no real browser was available), so network, console, cookie and dataLayer detail is not available.")
             continue
+        se = (an.get("static_events") or {})
+        if se.get("events"):
+            H(4, "Events written into the page code")
+            T(["Platform", "Event", "Times", "Found in"], se["events"][:200])
+            P(" ".join(se.get("notes", [])))
         reqs = cap.get("requests", [])
         fails = [r for r in reqs if r.get("error") or r.get("blocked_reason") or (r.get("status") or 0) >= 400]
         T(["Item", "Detail"], [["Final URL", cap.get("final_url") or cap.get("url") or ""], ["HTTP status", str(cap.get("status", "n/a"))],

@@ -49,6 +49,9 @@ with tab_run:
     allow_private = False
     if not WEB:
         allow_private = st.checkbox("Allow local or internal addresses (this computer only)", False)
+    explore = st.checkbox("Explore the page by clicking harmless controls", False, key="pa_explore",
+                          help="Clicks up to 12 tabs, menus, accordions, filters, sliders and add-to-cart buttons so events that only fire on interaction show up. "
+                               "It never submits a form, signs in, pays or deletes, and it returns to the page if a click leaves it.")
     like_me = st.checkbox("Look like my browser", True, help="The audit's browser uses your own browser's user agent and language, so sites treat it like a normal visit instead of a robot.")
     attach = "" if WEB else st.text_input("Use my own Chrome (optional)", key="pa_attach", placeholder="http://localhost:9222",
                                           help="Advanced, this computer only. Start Chrome once with:  chrome.exe --remote-debugging-port=9222 --user-data-dir=C:/gga-chrome  then enter http://localhost:9222. "
@@ -70,7 +73,7 @@ with tab_run:
                                               consent="accept" if consent else "none", allow_private=allow_private,
                                               progress=lambda m: stat.write(m),
                                               user_agent=ui.browser_identity()[0] if like_me else "",
-                                              accept_language=ui.browser_identity()[1] if like_me else "", attach_url=attach)
+                                              accept_language=ui.browser_identity()[1] if like_me else "", attach_url=attach, explore=explore)
                     an = pageanalysis.analyze(cap)
                     try:
                         an["static_events"] = eventscan.scan(cap)

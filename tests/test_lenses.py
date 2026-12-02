@@ -251,3 +251,32 @@ def test_event_scan_lists_events_written_in_page_scripts():
     r = eventscan.scan(cap, fetch=fake)
     assert calls == ["https://shop.com/app.js"]  # vendor library files and images are not read
     assert {(p, e) for p, e, _n, _f in r["events"]} == {("GA4 / gtag", "add_to_cart"), ("dataLayer", "form_submit"), ("Meta Pixel", "Lead")}
+
+
+def test_server_proof_event_id_handoff_and_server_cookies():
+    cap = dict(requests=[dict(url="https://www.facebook.com/tr/?id=1&ev=Purchase&eid=abc12345xyz&dl=x", host="www.facebook.com", type="Image", method="GET"),
+                         dict(url="https://shop.com/collect", host="shop.com", type="Fetch", method="POST", post='{"event_id":"abc12345xyz","name":"Purchase"}'),
+                         dict(url="https://shop.com/other", host="shop.com", type="Fetch", method="POST", post='{"x":1}')],
+               cookies=[dict(name="FPID", domain=".shop.com", httpOnly=True), dict(name="_fbp", domain=".shop.com", httpOnly=False), dict(name="_ga", domain=".shop.com", httpOnly=True)])
+    sp = lenses.server_proof([dict(cap=cap)])
+    assert sp["handoff"] == [("abc12345xyz", "shop.com", "Meta Pixel")]
+    assert [c[0] for c in sp["cookies"]] == ["FPID", "_ga"]
+    assert lenses.server_proof([dict(cap=dict(requests=[], cookies=[]))]) == dict(handoff=[], cookies=[])
+
+
+def test_basis_column_and_code_events_reach_the_reports():
+    from gga import consultant, fulldata
+    assert consultant.basis("Meta event match quality") == "Inferred from the site; platform data needed to confirm"
+    assert consultant.basis("Meta event match quality", True) == "Platform data"
+    assert consultant.basis("Meta event ID for deduplication") == "Confirmed from the site"
+    an = dict(page_host="shop.com", static_events=dict(events=[["GA4 / gtag", "add_to_cart", 2, "app.js"]], notes=["floor"], scripts=1, scanned=1, failed=0))
+    cap = dict(requests=[], cookies=[], console=[], datalayer=[], csp=[], doc_headers={}, final_url="https://shop.com/")
+    page = dict(url="https://shop.com/", cap=cap, an=an)
+    f = [dict(scope="PAGE", account="a", entity="e", entity_id="e", check="Meta event match quality", status="WARN", detail="x")]
+    doc = consultant.build(f, dict(url="https://shop.com/"), cap, an, {}, dict(complete=True, pages=[page]))
+    text = consultant.to_markdown(doc)
+    assert "Events written into the page code" in text and "add_to_cart" in text and "platform data needed to confirm" in text
+    import io
+    from openpyxl import load_workbook
+    wb = load_workbook(io.BytesIO(fulldata.to_xlsx(f, [page], None, [])))
+    assert "Code events" in wb.sheetnames

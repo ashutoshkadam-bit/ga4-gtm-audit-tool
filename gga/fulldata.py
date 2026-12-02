@@ -56,6 +56,7 @@ def to_xlsx(findings, pages=None, evidence=None, roots=None):
         reqs = cap.get("requests", [])
         sheet(f"{tag}Requests", ["host", "type", "method", "status", "error", "blocked", "size", "url"],
               [[r.get("host"), r.get("type"), r.get("method"), r.get("status"), r.get("error"), r.get("blocked_reason"), r.get("encoded_size"), r.get("url")] for r in reqs])
+        sheet(f"{tag}Code events", ["platform", "event", "times", "found in"], ((p.get("an") or {}).get("static_events") or {}).get("events", []))
         sheet(f"{tag}Console", ["type", "text", "url"], [[c.get("type"), c.get("text"), c.get("url")] for c in cap.get("console", [])])
         sheet(f"{tag}Cookies", ["name", "domain", "path", "secure", "httpOnly", "sameSite", "expires"],
               [[c.get("name"), c.get("domain"), c.get("path"), c.get("secure"), c.get("httpOnly"), c.get("sameSite"), c.get("expires")] for c in cap.get("cookies", [])])
