@@ -64,7 +64,7 @@ def test_every_page_renders_without_an_exception(browser_ready, app_url):
         b = pagecapture.launch_browser(p)
         page = b.new_context(viewport={"width": 1400, "height": 900}).new_page()
         page.goto(app_url)
-        page.wait_for_function("document.body.innerText.includes('Try one:')", timeout=60000)
+        page.wait_for_function("document.body.innerText.includes('Run audit')", timeout=60000)
         seen["home"] = page.locator("body").inner_text()
         for label, marker in (("GA4 & GTM audit", "Sign in to use the GA4 and GTM audit"), ("Page audit", "Audit a URL"), ("History", "compared with"), ("Schedules", "No schedules yet"), ("Guides", "Frameworks library"), ("Profile", "Connect an account")):
             page.get_by_role("link", name=re.compile(label)).first.click()

@@ -16,17 +16,6 @@ if WEB:
     ui.require_login("Audit anything")  # on a hosted copy the server opens addresses only for signed-in staff
 
 HAS_RESULT = bool(S.get("ask_result"))
-if HAS_RESULT:
-    ui.page_title("Audit anything", "")
-else:
-    st.markdown("""<div class="gga-ask"><div class="gga-eyebrow">Audit anything</div>
-<h2>What do you want to audit today?</h2>
-<div class="gga-sub">Describe it in your own words: a website, a Tag Manager container, a GA4 property, or whole accounts.
-You get one structured report from the page down to every container, variable, tag, hit and error.</div>
-<div class="gga-feats"><span class="gga-feat">Containers &amp; tags</span><span class="gga-feat">System variables</span><span class="gga-feat">dataLayer &amp; gtag.js</span>
-<span class="gga-feat">GA4 properties</span><span class="gga-feat">Load health</span><span class="gga-feat">CSP blocks</span><span class="gga-feat">Network errors</span>
-<span class="gga-feat">Console &amp; privacy</span></div></div>""", unsafe_allow_html=True)
-
 creds = ui.get_creds()
 
 
@@ -34,23 +23,41 @@ def set_q(text):
     S["ask_q"] = text
 
 
-# ------------------------------------------------------------------------------------------------ the search bar
-with st.form("ask_form", border=False):
-    c1, c2 = st.columns([6, 1], vertical_alignment="bottom")
-    q = c1.text_input("What do you want to audit?", key="ask_q", label_visibility="collapsed",
-                      placeholder="e.g. audit https://www.example.com fully: containers, dataLayer, GA4, CSP blocks and network errors")
-    go = c2.form_submit_button("Audit", type="primary", width="stretch")
-focus = st.segmented_control("Audit for", ["media", "clm"], format_func=lambda k: lenses.LENSES[k], key="ask_focus", default=None,
-                             help="Pick a team to audit specifically for what that team needs: Media (ad pixels, conversion events, click IDs, consent, server-side) or CLM "
-                                  "(identity, lifecycle events, e-mail, push and CRM tools). Pick nothing for the full audit.")
-st.caption("Nothing selected runs the full audit." if not focus else
-           ("Media team audit: ad platforms, conversion events, click IDs, consent and server-side tracking." if focus == "media" else
-            "CLM team audit: identity, lifecycle events, CRM, e-mail and push tools, consent and channels."))
-if not HAS_RESULT:
-    st.caption("Try one:")
-    cols = st.columns(len(query.EXAMPLES))
-    for i, ex in enumerate(query.EXAMPLES):
-        cols[i].button(ex, key=f"ex_{i}", on_click=set_q, args=(ex,), width="stretch")
+FOCUS_HINT = {None: "Full audit: everything the tool can check, with both team views as sections.",
+              "media": "Media team: ad platforms, conversion events, click IDs, consent and server-side tracking.",
+              "clm": "CLM team: identity, lifecycle events, CRM, e-mail and push tools, consent and channels."}
+
+if HAS_RESULT:
+    ui.page_title("Audit anything", "")
+    composer = st.container()
+else:
+    composer = st.container(border=True, key="composer")
+with composer:
+    if not HAS_RESULT:
+        st.markdown("""<div class="gga-ask"><div class="gga-eyebrow">Audit anything</div>
+<h2>What do you want to audit today?</h2>
+<div class="gga-sub">A website, a Tag Manager container, a GA4 property or whole accounts. You get one structured report, from the page down to every tag, hit and error.</div></div>
+<div class="gga-step"><i>1</i>What to audit</div>""", unsafe_allow_html=True)
+    # the search bar
+    with st.form("ask_form", border=False):
+        c1, c2 = st.columns([6, 1], vertical_alignment="bottom")
+        q = c1.text_input("What do you want to audit?", key="ask_q", label_visibility="collapsed",
+                          placeholder="e.g. audit https://www.example.com fully: containers, dataLayer, GA4, CSP blocks and network errors")
+        go = c2.form_submit_button("Run audit", type="primary", width="stretch")
+    if not HAS_RESULT:
+        st.markdown('<div class="gga-step"><i>2</i>Who is it for (optional)</div>', unsafe_allow_html=True)
+    focus = st.segmented_control("Audit for", ["media", "clm"], format_func=lambda k: lenses.LENSES[k], key="ask_focus", default=None,
+                                 label_visibility="collapsed" if not HAS_RESULT else "visible",
+                                 help="Pick a team to audit specifically for what that team needs: Media (ad pixels, conversion events, click IDs, consent, server-side) or CLM "
+                                      "(identity, lifecycle events, e-mail, push and CRM tools). Pick nothing for the full audit.")
+    st.markdown(f'<p class="gga-hint">{FOCUS_HINT[focus]}</p>', unsafe_allow_html=True)
+    if not HAS_RESULT:
+        st.markdown('<div class="gga-step"><i>3</i>Or start from an example</div>', unsafe_allow_html=True)
+        cols = st.columns(len(query.EXAMPLES))
+        for i, ex in enumerate(query.EXAMPLES):
+            cols[i].button(ex, key=f"ex_{i}", on_click=set_q, args=(ex,), width="stretch")
+        st.markdown('<div class="gga-trust"><span><b>Read-only.</b> Nothing is changed in your accounts.</span><span><b>Private.</b> Evidence files are read, never run.</span>'
+                    '<span><b>Complete.</b> PDF, HTML, Markdown, PowerPoint and Excel.</span></div>', unsafe_allow_html=True)
 with st.expander("Options"):
     o1, o2, o3, o4, o5, o6 = st.columns(6)
     device_override = o1.selectbox("Device", ["as typed", "desktop", "mobile"])

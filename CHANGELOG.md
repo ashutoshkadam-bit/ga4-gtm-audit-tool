@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased (full consultant report, extra page checks, container export audit)
+- New design system from the ui-ux-pro-max-skill recommendations (Data-Dense Dashboard, Fira Sans and Fira Code): slate neutrals, one blue for action, red/amber/green only for risk and good, underline tabs, 44 px controls, visible focus rings, reduced-motion support and a token-based stylesheet. The home page is one three-step card (what to audit, who it is for, examples). Pass counts are now green, not blue.
 - Server-side signal checked against real sites. The Zalando hit was real: it serves the Google tag from its own CDN (mosaic01.ztat.net/pnl/gtag/js), now stated with an example request in the finding. Weak words in a path (tagging, tracking-server) no longer count, and the first-party host check now compares the registrable domain, so any other .co.uk host no longer matches.
 - Page audit has the same start-of-page "Audit for" choice (Media team, CLM team, or none for full). Braze regional SDK hosts (for example sdk.fra-01.braze.eu) are now detected as a CLM platform, found by auditing nike.com and zalando.co.uk.
 

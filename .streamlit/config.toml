@@ -5,14 +5,14 @@ enableXsrfProtection = true
 [browser]
 gatherUsageStats = false
 
-# Vercel-inspired light theme. Always light, even when the visitor's system is in dark mode.
+# Calm analytics look: slate neutrals, one blue for action. Always light, even when the visitor's system is dark.
 [theme]
 base = "light"
-primaryColor = "#171717"
-backgroundColor = "#ffffff"
-secondaryBackgroundColor = "#fafafa"
-textColor = "#171717"
-borderColor = "#ebebeb"
+primaryColor = "#1E40AF"
+backgroundColor = "#F8FAFC"
+secondaryBackgroundColor = "#F1F5F9"
+textColor = "#0F172A"
+borderColor = "#D9E2EC"
 baseRadius = "0.5rem"
 font = "sans serif"
 showWidgetBorder = true

@@ -183,7 +183,7 @@ def since_last_notice(kind, scope_text, run_id, findings, key):
 def header():
     c1, c2 = st.columns([5, 1.4], vertical_alignment="center")
     with c1:
-        st.markdown(f'<div class="gga-brand"><span class="gga-logo">&#9678;</span>GA4 &amp; GTM Audit <span class="gga-ver">v{__version__}</span></div>',
+        st.markdown(f'<div class="gga-brand"><span class="gga-logo" aria-hidden="true"></span>GA4 &amp; GTM Audit <span class="gga-ver">v{__version__}</span></div>',
                     unsafe_allow_html=True)
     with c2:
         connected = bool(get_creds())
