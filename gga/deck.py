@@ -395,12 +395,18 @@ class Deck:
             rows = [[r[0], _cut(r[1], 30), _cut(r[2], 130), r[3], _cut(r[4], 22), r[5]] for r in t[1][k:k + per]]
             self.table(s, 0.6, 1.3, W - 1.2, ["ID", "Fix", "Done when", "Window", "Owner", "Effort"], rows, [0.7, 2.2, 5.6, 1, 2, 0.8], size=10.5, row_h=0.75)
 
-    def part_two(self, max_slides=45, per=11, max_pages=3):
-        """Part II (the complete technical record) as table slides, so the deck covers the same ground as the report."""
+    def lens_slides(self):
+        for t in self.doc.get("lens_titles") or []:
+            self.part_two(max_slides=14, start_title=t)
+
+    def part_two(self, max_slides=45, per=11, max_pages=3, start_title="Part II"):
+        """Table slides for one part of the report (Part II by default, or a team view), so the deck covers the same ground."""
         blocks = self.doc["blocks"]
-        start = next((i for i, b in enumerate(blocks) if b[0] == "h" and b[1] == 2 and b[2].startswith("Part II")), None)
+        start = next((i for i, b in enumerate(blocks) if b[0] == "h" and b[1] == 2 and b[2].startswith(start_title)), None)
         if start is None:
             return
+        end = next((i for i in range(start + 1, len(blocks)) if blocks[i][0] == "h" and blocks[i][1] == 2 and start_title != "Part II"), len(blocks))
+        blocks = blocks[:end]
         sec = sub = ""
         made = 0
         for b in blocks[start:]:
@@ -451,6 +457,7 @@ def to_pptx(doc):
     d.legal_slide(ev)
     d.roadmap_slide()
     d.context_slides()
+    d.lens_slides()
     d.app_slide()
     d.appendix()
     d.part_two()

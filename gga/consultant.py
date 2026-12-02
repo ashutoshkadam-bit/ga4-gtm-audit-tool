@@ -10,7 +10,7 @@ import datetime
 import html
 import re
 
-from . import knowledge, report
+from . import knowledge, lenses, report
 
 SEV = {
     "P0": ("P0", "Possible exposure of customer data or a legal risk", "this week"),
@@ -168,6 +168,7 @@ _EV = {
     "App package": ("App", "Mobile development", "S", "The package is identified."),
 }
 META.update(_EV)
+META.update(lenses.META)
 META.update({
     "Test addresses in app": ("App", "Mobile development", "S", "No test or development host appears in the release manifest."),
     "App debuggable": ("App", "Mobile development", "S", "The release manifest is not debuggable."),
@@ -180,12 +181,12 @@ META.update({
     "Runaway events": ("Data layer", "Tag management", "S", "No event averages more than 50 per active user in a new export."),
     "Personal data in event names": ("Consent and privacy", "Legal and web development", "M", "No event name contains an e-mail address or long number in a new export."),
 })
-AREAS = ["Collection", "Data layer", "GA4 configuration", "Tag Manager hygiene", "Consent and privacy", "Security", "Performance", "Network health", "Search and content", "App", "Access"]
+AREAS = ["Media", "CLM", "Collection", "Data layer", "GA4 configuration", "Tag Manager hygiene", "Consent and privacy", "Security", "Performance", "Network health", "Search and content", "App", "Access"]
 LEGAL = {"Consent and privacy"}
 P0_CHECKS = {"HTTPS", "Mixed content", "dataLayer personal data", "Personal data in event names"}
 DEFAULT_OWNER = {"Collection": "Tag management", "Data layer": "Web development", "GA4 configuration": "Analytics",
                  "Tag Manager hygiene": "Tag management", "Consent and privacy": "Legal and tag management", "Security": "Security",
-                 "Performance": "Web development", "Network health": "Web development", "Search and content": "Web development", "App": "Mobile development", "Access": "Infrastructure"}
+                 "Performance": "Web development", "Network health": "Web development", "Search and content": "Web development", "App": "Mobile development", "Access": "Infrastructure", "Media": "Marketing", "CLM": "CLM"}
 EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+(?:@|%40)[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 
 
@@ -280,9 +281,14 @@ def build(findings, meta=None, cap=None, an=None, containers=None, extra=None):
     meta = dict(meta or {})
     extra = extra or {}
     ev, apk, sm = extra.get("events"), extra.get("apk"), extra.get("sitemap")
-    order = ["exec", "scope", "arch"] + (["events"] if ev else []) + ["layer", "p0", "p1", "p2"] + (["apk"] if apk else []) + ["roadmap", "legal"]
+    lens = extra.get("lens", "full")
+    secs = extra.get("lens_sections") or []
+    order = ["exec", "scope", "arch"] + (["events"] if ev else []) + [f"lens{i}" for i in range(len(secs))] + ["layer", "p0", "p1", "p2"] + (["apk"] if apk else []) + ["roadmap", "legal"]
     num = {k: i + 1 for i, k in enumerate(order)}
-    findings = list(findings) + pii_findings(cap)
+    findings = list(findings) + pii_findings(cap) + list(extra.get("lens_findings") or [])
+    if lens in lenses.LENS_AREAS:
+        keep = lenses.LENS_AREAS[lens]
+        findings = [f for f in findings if _meta(f["check"])[0] in keep]
     containers = containers or {}
     iss = issues(findings)
     host = (an or {}).get("page_host") or meta.get("host") or meta.get("title") or "the audited property"
@@ -304,7 +310,7 @@ def build(findings, meta=None, cap=None, an=None, containers=None, extra=None):
     ga_ids = sorted({e.get("tid") for e in ((an or {}).get("hits", {}).get("ga4", [])) if e.get("tid")})
     dl_events = (an or {}).get("datalayer_events", {})
 
-    B.append(("title", f"{host}: analytics and tag management audit"))
+    B.append(("title", f"{host}: {lenses.LENSES.get(lens, 'Full audit').lower() + ' report' if lens != 'full' else 'analytics and tag management audit'}"))
     P(f"Audit of measurement on **{host}**: data layer, Tag Manager, GA4, network, security and consent. Prepared by the GA4 and GTM Audit Tool, read-only.")
     B.append(("kpis", [("Health score", f"{score}", {"Good": "good", "Fair": "warn", "Poor": "warn", "Critical": "bad"}[overall], overall),
                        ("P0", str(n_p["P0"]), "bad" if n_p["P0"] else "good", "this week"), ("P1", str(n_p["P1"]), "bad" if n_p["P1"] else "good", "2 to 6 weeks"),
@@ -416,6 +422,11 @@ def build(findings, meta=None, cap=None, an=None, containers=None, extra=None):
             T(["Stream", "Event rows", "Distinct events"], [[h, f"{n:,}", str(d)] for h, n, d in ev["streams"][:15]])
         H(3, "Top events")
         T(["Event", "Rows"], [[e, f"{int(n):,}"] for e, n in ev["events"][:20]])
+    lens_titles = []
+    for i, (title, blocks) in enumerate(secs):
+        lens_titles.append(f"{num[f'lens{i}']}. {title}")
+        H(2, lens_titles[-1])
+        B.extend(blocks)
     H(2, f"{num['layer']}. How events are recorded: dataLayer, Tag Manager, GA4")
     T(["Route", "What it means", "Seen"], [
         ["dataLayer push", "The site announces an event. Tag Manager reads it.", f"{len(dl_events)} distinct events" if cap else "Not captured"],
@@ -500,7 +511,7 @@ def build(findings, meta=None, cap=None, an=None, containers=None, extra=None):
     T(["ID", "Fix", "Done when", "Window", "Owner", "Effort"], [[i["id"], i["check"], i["done"], "7 days" if i["sev"] != "P2" else "14 days", i["owner"], i["effort"]] for i in iss] or [["-", "-", "-", "-", "-", "-"]])
     if extra.get("complete"):
         _complete(B, findings, extra, containers)
-    return dict(blocks=B, issues=iss, host=host, when=when, score=score, rating=overall, counts=dict(counts))
+    return dict(blocks=B, issues=iss, host=host, when=when, score=score, rating=overall, counts=dict(counts), lens=lens, lens_titles=lens_titles)
 
 
 # ---------------------------------------------------------------- complete record (Part II)

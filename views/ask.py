@@ -7,7 +7,7 @@ import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
 
-from gga import auth, consultant, core, deck, fulldata, evidence, gtmjs, log, pageanalysis, pagecapture, query, report, schedule, site, ui, workflow
+from gga import auth, consultant, core, deck, fulldata, evidence, gtmjs, lenses, log, pageanalysis, pagecapture, query, report, schedule, site, ui, workflow
 
 S = st.session_state
 PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
@@ -355,8 +355,23 @@ def evidence_findings(ev):
     return out
 
 
-def full_report(F, key, cap=None, an=None, conts=None, ev=None, url="", more=None):
+def render_blocks(blocks):
+    """Shows a team view (blocks from gga.lenses) on screen."""
+    for b in blocks:
+        if b[0] == "h":
+            st.markdown(f"{'#' * (b[1] + 1)} {b[2]}")
+        elif b[0] == "p":
+            st.markdown(b[1])
+        elif b[0] == "ul":
+            st.markdown(chr(10).join(f"- {x}" for x in b[1]))
+        elif b[0] == "table":
+            st.dataframe(pd.DataFrame(b[2], columns=b[1]), width="stretch", hide_index=True)
+
+
+def full_report(F, key, cap=None, an=None, conts=None, ev=None, url="", more=None, lens="full"):
     extra = dict(complete=True, evidence=ev or {})
+    la = lenses.analyze(lens, (more or {}).get("pages") or [], ev, conts)
+    extra.update(lens=lens, lens_sections=la["sections"], lens_findings=la["findings"])
     if ev:
         if ev.get("sitemap"):
             extra["sitemap"] = ev["sitemap"]
@@ -366,9 +381,10 @@ def full_report(F, key, cap=None, an=None, conts=None, ev=None, url="", more=Non
             extra["apk"] = ev["apk"]["facts"]
     extra.update(more or {})
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M")
-    fkey = f"files_{key}"
+    fkey = f"files_{key}_{lens}"
+    tag = {"full": "complete-report", "media": "media-report", "clm": "clm-report"}.get(lens, "report")
     # The files are built only when asked for: building five formats on every screen refresh is slow and can exhaust a small server.
-    if st.button("Build the complete report files", key=f"fr_build_{key}", type="primary", icon=":material/description:"):
+    if st.button(f"Build the {lenses.LENSES.get(lens, 'complete').lower()} report files", key=f"fr_build_{key}_{lens}", type="primary", icon=":material/description:"):
         with st.spinner("Building the PDF, HTML, Markdown, PowerPoint and Excel files..."):
             doc = consultant.build(F, dict(url=url, when=R["when"]), cap, an, conts or {}, extra)
             roots = [(p.get("url", ""), p["root"]) for p in (more or {}).get("pages", []) if p.get("root")]
@@ -381,7 +397,7 @@ def full_report(F, key, cap=None, an=None, conts=None, ev=None, url="", more=Non
                     ("PowerPoint", "pptx", lambda: deck.to_pptx(doc), PPTX),
                     ("Excel (all data)", "xlsx", lambda: fulldata.to_xlsx(F, (more or {}).get("pages"), ev, roots), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")):
                 try:
-                    files[label] = (fn(), f"complete-report-{doc['host']}-{stamp}.{name}", mime)
+                    files[label] = (fn(), f"{tag}-{doc['host']}-{stamp}.{name}", mime)
                 except Exception as e:  # noqa: BLE001
                     log.exception("report_build_failed", e, format=label)
                     files[label] = (None, str(e)[:120], mime)
@@ -393,7 +409,7 @@ def full_report(F, key, cap=None, an=None, conts=None, ev=None, url="", more=Non
             if data is None:
                 col.warning(f"{label} could not be built: {fname}")
             else:
-                col.download_button(f"Download {label}", data, fname, mime, key=f"fr_{label}_{key}")
+                col.download_button(f"Download {label}", data, fname, mime, key=f"fr_{label}_{key}_{lens}")
 
 
 EV = R.get("evidence")
@@ -464,6 +480,22 @@ if R["account"]:
     d3.download_button("Findings (.csv)", report.to_csv(F, report.COLS), f"audit-{stamp}.csv", "text/csv")
 
 # ------------------------------------------------------------------------------------------------ the one final download
+# ------------------------------------------------------------------------------------------------ team views
+if R["pages"] or EV:
+    _pages = [dict(url=p["url"], cap=p["cap"], an=p["an"]) for p in R["pages"] if p.get("cap")]
+    _conts = {}
+    for p in R["pages"]:
+        _conts.update(p["containers"])
+    if EV and EV.get("gtm"):
+        _conts.update(EV["gtm"]["containers"])
+    if _pages or (EV and (EV.get("events") or EV.get("apk"))):
+        ui.section("teams", "98", "Team views", "What the media team and the CLM team need, read from the same audit.")
+        _t1, _t2 = st.tabs(["Media team", "CLM team"])
+        with _t1:
+            render_blocks(lenses.analyze("media", _pages, EV, _conts)["sections"][0][1])
+        with _t2:
+            render_blocks(lenses.analyze("clm", _pages, EV, _conts)["sections"][0][1])
+
 ui.section("complete", "99", "Download the complete report", "One file from start to end: summary, every finding, every page, export, events file and app, "
            "the full outline, all checks including passed ones, and the fix plan.")
 allF, allC, pg = [], {}, []
@@ -487,6 +519,8 @@ if R["account"]:
     more["account"] = R["account"]["findings"]
 first = R["pages"][0] if R["pages"] else None
 if allF or pg:
-    full_report(allF, "all", first["cap"] if first else None, first["an"] if first else None, allC, EV, first["url"] if first else "", more)
+    LENS = st.segmented_control("Report for", list(lenses.LENSES), format_func=lenses.LENSES.get, default="full", key="ask_lens",
+                                help="Full audit covers everything. Media and CLM keep the checks each team needs and add that team's view.") or "full"
+    full_report(allF, "all", first["cap"] if first else None, first["an"] if first else None, allC, EV, first["url"] if first else "", more, LENS)
 else:
     st.caption("Nothing to put in a report yet.")
