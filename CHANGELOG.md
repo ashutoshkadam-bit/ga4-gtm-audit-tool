@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased (full consultant report, extra page checks, container export audit)
+- The complete report files (PDF, HTML, Markdown, PowerPoint, Excel) are now built when you press "Build the complete report files", not on every screen refresh. Building five formats on every refresh was slow and could exhaust a small hosted server ("Error running app"). Fixed a NameError in the Page audit downloads. A format that fails to build shows its own message instead of stopping the page.
 - The PowerPoint now also carries Part II (page record, check register, outline tables as slides), and the final download section adds an Excel workbook with all the data uncut (checks, every request, console, cookies, dataLayer, CSP, headers, outline, events, sitemap, app). New `gga/fulldata.py`.
 - Hosted sign-in now survives a browser reload: after Google sign-in an encrypted token (refresh token, valid 30 days) is kept in a browser cookie and the session is rebuilt from it; Sign out clears it. Needs a stable `GGA_STATE_KEY` secret, otherwise a server restart signs people out.
 - Downloads: Audit anything now ends with one final "Download the complete report" (PDF, HTML, Markdown, PowerPoint) covering the report plus a Part II record: page-by-page network, failures, tracking hits, dataLayer, console, cookies and headers; every check including passed and info; the full outline; GA4 and account results; and your uploaded evidence. The duplicate per-page and top-of-page full-report buttons are gone.

@@ -365,17 +365,35 @@ def full_report(F, key, cap=None, an=None, conts=None, ev=None, url="", more=Non
         if ev.get("apk"):
             extra["apk"] = ev["apk"]["facts"]
     extra.update(more or {})
-    doc = consultant.build(F, dict(url=url, when=R["when"]), cap, an, conts or {}, extra)
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M")
-    c1, c2, c3, c4, c5 = st.columns(5)
-    roots = [(p.get("url", ""), p["root"]) for p in (more or {}).get("pages", []) if p.get("root")]
-    roots += [(n, (more or {})[k]) for n, k in (("Tag Manager containers", "containers_root"), ("Tag Manager exports", "evidence_root")) if (more or {}).get(k)]
-    c5.download_button("Download Excel (all data)", fulldata.to_xlsx(F, (more or {}).get("pages"), ev, roots), f"complete-data-{doc['host']}-{stamp}.xlsx",
-                       "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", key=f"fr_e_{key}")
-    c1.download_button("Download PDF", consultant.to_pdf(doc), f"complete-report-{doc['host']}-{stamp}.pdf", "application/pdf", key=f"fr_p_{key}", type="primary")
-    c2.download_button("Download HTML", consultant.to_html(doc), f"complete-report-{doc['host']}-{stamp}.html", "text/html", key=f"fr_h_{key}")
-    c3.download_button("Download Markdown", consultant.to_markdown(doc).encode("utf-8"), f"complete-report-{doc['host']}-{stamp}.md", "text/markdown", key=f"fr_m_{key}")
-    c4.download_button("Download PowerPoint", deck.to_pptx(doc), f"complete-report-{doc['host']}-{stamp}.pptx", PPTX, key=f"fr_x_{key}")
+    fkey = f"files_{key}"
+    # The files are built only when asked for: building five formats on every screen refresh is slow and can exhaust a small server.
+    if st.button("Build the complete report files", key=f"fr_build_{key}", type="primary", icon=":material/description:"):
+        with st.spinner("Building the PDF, HTML, Markdown, PowerPoint and Excel files..."):
+            doc = consultant.build(F, dict(url=url, when=R["when"]), cap, an, conts or {}, extra)
+            roots = [(p.get("url", ""), p["root"]) for p in (more or {}).get("pages", []) if p.get("root")]
+            roots += [(n, (more or {})[k]) for n, k in (("Tag Manager containers", "containers_root"), ("Tag Manager exports", "evidence_root")) if (more or {}).get(k)]
+            files = {}
+            for label, name, fn, mime in (
+                    ("PDF", "pdf", lambda: consultant.to_pdf(doc), "application/pdf"),
+                    ("HTML", "html", lambda: consultant.to_html(doc), "text/html"),
+                    ("Markdown", "md", lambda: consultant.to_markdown(doc).encode("utf-8"), "text/markdown"),
+                    ("PowerPoint", "pptx", lambda: deck.to_pptx(doc), PPTX),
+                    ("Excel (all data)", "xlsx", lambda: fulldata.to_xlsx(F, (more or {}).get("pages"), ev, roots), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")):
+                try:
+                    files[label] = (fn(), f"complete-report-{doc['host']}-{stamp}.{name}", mime)
+                except Exception as e:  # noqa: BLE001
+                    log.exception("report_build_failed", e, format=label)
+                    files[label] = (None, str(e)[:120], mime)
+            S[fkey] = files
+    files = S.get(fkey)
+    if files:
+        cols = st.columns(len(files))
+        for col, (label, (data, fname, mime)) in zip(cols, files.items()):
+            if data is None:
+                col.warning(f"{label} could not be built: {fname}")
+            else:
+                col.download_button(f"Download {label}", data, fname, mime, key=f"fr_{label}_{key}")
 
 
 EV = R.get("evidence")

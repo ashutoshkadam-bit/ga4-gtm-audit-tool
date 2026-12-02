@@ -347,13 +347,24 @@ with t_dl:
     d3.download_button("Report (.html)", report.to_html(F, dict(title=f"Page audit: {host}", user=S.get("email", ""), scope_text=cap.get("final_url", ""), days=0)),
                        f"page-audit-{host}-{stamp}.html", "text/html")
     d4.download_button("Network log (.csv)", ndf.to_csv(index=False).encode("utf-8-sig"), f"network-{host}-{stamp}.csv", "text/csv")
-    doc = consultant.build(F, dict(url=cap.get("final_url", "")), cap, an, {}, dict(complete=True, pages=[dict(url=cap.get("final_url", ""), cap=cap, an=an)]))
-    st.markdown("**Complete report**: executive summary, every page detail and every check,, issue register, evidence, fixes, roadmap and acceptance tests.")
-    f1, f2, f3, f4 = st.columns(4)
-    f1.download_button("Download PDF", consultant.to_pdf(doc), f"complete-report-{host}-{stamp}.pdf", "application/pdf", type="primary", key="pa_full_p")
-    f2.download_button("Download HTML", consultant.to_html(doc), f"complete-report-{host}-{stamp}.html", "text/html", key="pa_full_h")
-    f3.download_button("Download Markdown", consultant.to_markdown(doc).encode("utf-8"), f"complete-report-{host}-{stamp}.md", "text/markdown", key="pa_full_m")
-    f5.download_button("Download Excel (all data)", fulldata.to_xlsx(F, [dict(url=cap.get("final_url", ""), cap=cap, an=an)], None, []),
-                       f"complete-data-{host}-{stamp}.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", key="pa_full_e")
-    f4.download_button("Download PPTX", deck.to_pptx(doc), f"complete-report-{host}-{stamp}.pptx",
-                       "application/vnd.openxmlformats-officedocument.presentationml.presentation", key="pa_full_x")
+    st.markdown("**Complete report**: executive summary, every page detail and every check, issue register, evidence, fixes, roadmap and acceptance tests.")
+    if st.button("Build the complete report files", key="pa_build", type="primary", icon=":material/description:"):
+        with st.spinner("Building the PDF, HTML, Markdown, PowerPoint and Excel files..."):
+            doc = consultant.build(F, dict(url=cap.get("final_url", "")), cap, an, {}, dict(complete=True, pages=[dict(url=cap.get("final_url", ""), cap=cap, an=an)]))
+            files = {}
+            for label, ext, fn, mime in (("PDF", "pdf", lambda: consultant.to_pdf(doc), "application/pdf"), ("HTML", "html", lambda: consultant.to_html(doc), "text/html"),
+                                         ("Markdown", "md", lambda: consultant.to_markdown(doc).encode("utf-8"), "text/markdown"),
+                                         ("PowerPoint", "pptx", lambda: deck.to_pptx(doc), "application/vnd.openxmlformats-officedocument.presentationml.presentation"),
+                                         ("Excel (all data)", "xlsx", lambda: fulldata.to_xlsx(F, [dict(url=cap.get("final_url", ""), cap=cap, an=an)], None, []),
+                                          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")):
+                try:
+                    files[label] = (fn(), f"complete-report-{host}-{stamp}.{ext}", mime)
+                except Exception as e:  # noqa: BLE001
+                    files[label] = (None, str(e)[:120], mime)
+            S["pa_files"] = files
+    if S.get("pa_files"):
+        for col, (label, (data, fname, mime)) in zip(st.columns(len(S["pa_files"])), S["pa_files"].items()):
+            if data is None:
+                col.warning(f"{label} could not be built: {fname}")
+            else:
+                col.download_button(f"Download {label}", data, fname, mime, key=f"pa_dl_{label}")
