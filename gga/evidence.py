@@ -310,16 +310,23 @@ def _decode_text(data):
 
 
 def read_events_csv(data):
-    """Parses a GA4 export (Explore or Reports download with # comment lines; comma, semicolon, tab or pipe separated; UTF-8 or UTF-16).
+    """Parses an event export: GA4 Explore or Reports downloads, Meta Events Manager, Google Ads and other platform tables. Comma, semicolon, tab or pipe separated,
+    UTF-8 or UTF-16. Report titles, date ranges and # comment lines above the table are skipped, and total rows are dropped.
     Returns (header, rows) or raises ValueError."""
     text = _decode_text(data)
     lines = [ln for ln in text.splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
     if len(lines) < 2:
         raise ValueError("the file has no data rows")
-    first = lines[0]
-    delim = max([",", ";", "\t", "|"], key=lambda d: first.count(d))
-    rows = list(csv.reader(lines, delimiter=delim))
-    return rows[0], rows[1:]
+    head = lines[:25]
+    delim = max([",", ";", "	", "|"], key=lambda d: max(ln.count(d) for ln in head))
+    rows = [r for r in csv.reader(lines, delimiter=delim)]
+    widths = collections.Counter(len(r) for r in rows if sum(bool(c.strip()) for c in r) >= 2)
+    if not widths:
+        raise ValueError("the file has no table with columns")
+    modal = max(widths, key=lambda w: (widths[w], w))  # the width most rows share is the table; titles and date lines are narrower
+    start = next((i for i, r in enumerate(rows) if len(r) == modal and sum(bool(c.strip()) for c in r) >= 2), 0)
+    body = [r for r in rows[start + 1:] if not (r and re.match(r"\s*(grand\s+)?total(?![a-z])", r[0], re.I))]
+    return rows[start], body
 
 
 NONPROD = re.compile(r"(^|[.-])(localhost|127\.0\.0\.1|staging|stage|stg|dev|test|qa|uat|sandbox|preview|netlify|vercel|pages\.dev|herokuapp|ngrok)([.-]|$)|^\d+\.\d+\.\d+\.\d+$", re.I)
@@ -923,10 +930,11 @@ def analyze_platform_csv(data, name="platform.csv"):
     if ie < 0 or (ic < 0 and not wide):
         raise ValueError("could not find an event or conversion name column and a number column; the first row should name the columns")
     low = " ".join(header).lower() + " " + name.lower() + " " + " ".join(r[ie].lower() for r in rows[:20] if len(r) > ie)
-    plat = ("Meta" if any(k in low for k in ("meta", "facebook", "events manager", "addtocart", "initiatecheckout", "completeregistration", "pixel")) else
+    plat = ("Meta" if any(k in low for k in ("meta", "facebook", "events manager", "addtocart", "initiatecheckout", "completeregistration", "pixel", "deduplicated", "connection method")) else
             "TikTok" if "tiktok" in low else "Pinterest" if "pinterest" in low else "LinkedIn" if "linkedin" in low else
             "Google Ads" if any(k in low for k in ("google", "conversion action", "ads", "all conv")) else "Ad platform")
     ev = collections.defaultdict(collections.Counter)
+    alt = [ic] + [i for i, h in enumerate(header) if i not in (ic, ie, isr) and re.search(r"all conv|conversions|events|count|received", h, re.I) and not re.search(r"value|rate|cost|per|%|status", h, re.I)]
 
     def src_of(t):
         t = str(t).strip().lower()
@@ -942,8 +950,10 @@ def analyze_platform_csv(data, name="platform.csv"):
             for i in wide:
                 if len(r) > i and _is_num(r[i]):
                     ev[e][src_of(header[i])] += _to_num(r[i])
-        elif len(r) > ic and _is_num(r[ic]):
-            ev[e][src_of(r[isr]) if isr >= 0 and len(r) > isr else "unknown"] += _to_num(r[ic])
+        else:
+            cell = next((r[i] for i in alt if len(r) > i and _is_num(r[i])), None)  # the main count, or another count column when it is "--"
+            if cell is not None:
+                ev[e][src_of(r[isr]) if isr >= 0 and len(r) > isr else "unknown"] += _to_num(cell)
     if not ev:
         raise ValueError("no events with numbers were found")
     idup = _pick(header, ("dedup",))

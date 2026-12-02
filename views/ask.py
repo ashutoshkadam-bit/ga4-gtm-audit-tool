@@ -7,7 +7,7 @@ import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
 
-from gga import auth, consultant, core, deck, fulldata, evidence, gtmjs, journey, lenses, log, pageanalysis, pagecapture, query, report, schedule, site, ui, workflow
+from gga import auth, platformapi, consultant, core, deck, fulldata, evidence, gtmjs, journey, lenses, log, pageanalysis, pagecapture, query, report, schedule, site, ui, workflow
 
 S = st.session_state
 PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
@@ -89,10 +89,19 @@ with st.expander("Add evidence (optional): sitemap, Tag Manager exports, GA4 eve
                                  help="Record a real journey (search, cart, checkout, thank-you, even behind a login) in your browser: DevTools, Network, tick Preserve log, then Save all as HAR. The media and CLM views read every stage of it.")
     plat_files = h2.file_uploader("Ad platform event reports (.csv)", type=["csv"], accept_multiple_files=True, key="ask_plat_files",
                                   help="An export of the event table from Meta Events Manager or Google Ads conversions, with event, count and source (browser or server). It shows the server-side events a browser audit cannot see.")
+    m1, m2 = st.columns(2)
+    meta_id = m1.text_input("Meta pixel or dataset ID (reads server-side events live)", key="ask_meta_id", placeholder="123456789012345",
+                            help="Reads the last 7 days of events from Meta, split into browser and server, plus event match quality and server coverage. No export needed.")
+    meta_token = m2.text_input("Meta access token", key="ask_meta_token", type="password",
+                               help="Your own token with access to the pixel (a system user token or one made in Events Manager). Used for this audit only, sent in a header, never saved or logged.")
     journey_text = st.text_area("Or let the tool record a journey for you (one step per line)", key="ask_journey", height=120,
                                 placeholder="open https://www.example.com/" + chr(10) + "accept cookies" + chr(10) + "click Pricing" + chr(10) + "open https://www.example.com/cart",
                                 help="Steps: open ADDRESS, click TEXT (or css=SELECTOR), type css=SELECTOR = TEST VALUE, press Enter, wait 3, scroll, accept cookies. The tool drives a real browser, records the session "
                                      "and reads it like an uploaded recording. Use test values only, never a real password or card.")
+    session_file = st.file_uploader("Saved login session for the recorded journey (.json, optional)", type=["json"], key="ask_session_file",
+                                    help="To audit pages behind a sign-in without giving the tool a password: sign in once in your own browser, then save the session "
+                                         "(npx playwright codegen --save-storage=auth.json https://your-site) or export cookies with a browser extension, and upload the file. "
+                                         "It is used only inside the recording browser for this audit, and only for addresses written in the steps above.")
     u1, u2, u3 = st.columns(3)
     gtm_files = u1.file_uploader("Tag Manager exports (.json)", type=["json"], accept_multiple_files=True, key="ask_gtm_files",
                                  help="In Tag Manager: Admin, Export Container. Audited offline, no sign-in needed. You can add several.")
@@ -301,7 +310,11 @@ def gather_evidence(plan):
     if (journey_text or "").strip():
         with st.status("Recording your journey in a browser", expanded=True) as jst:
             try:
-                jh, jn = journey.record(journey_text, progress=lambda m: jst.write(m))
+                sess = None
+                if session_file is not None:
+                    sess, snote = journey.parse_session(session_file.getvalue())
+                    notes.append(snote)
+                jh, jn = journey.record(journey_text, progress=lambda m: jst.write(m), session=sess)
                 hars.append(jh)
                 notes += jn
                 jst.update(label=f"Journey recorded: {jh['requests']:,} requests", state="complete")
@@ -317,6 +330,14 @@ def gather_evidence(plan):
             plats.append(evidence.analyze_platform_csv(f.getvalue(), f.name))
         except ValueError as e:
             notes.append(f"{f.name}: {e}")
+    if (meta_id or "").strip() and (meta_token or "").strip():
+        with st.status("Reading Meta events through the Graph API...", expanded=False) as mst:
+            try:
+                plats.append(platformapi.meta_report(meta_id, meta_token.strip()))
+                mst.update(label="Meta events read", state="complete")
+            except (platformapi.PlatformError, ValueError) as e:
+                notes.append(f"Meta API: {e}")
+                mst.update(label="Meta events not read", state="error")
     if plats:
         plan["lines"].append(f"Read {len(plats)} ad platform event report(s) for server-side events.")
     ev["platform"] = plats

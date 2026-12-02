@@ -165,3 +165,73 @@ def test_google_tag_served_from_own_cdn_is_reported_as_such():
     cap = dict(requests=[_req("https://mosaic01.ztat.net/pnl/gtag/js?id=G-ABC", "Script")], cookies=[], console=[])
     out = lenses.server_side([dict(cap=cap, an=dict(page_host="www.zalando.co.uk"))])
     assert out and out[0][0].startswith("Google tag served")
+
+
+def test_meta_api_connector_builds_server_side_report_and_hides_token():
+    from gga import platformapi
+
+    def fake(url, params=None, headers=None, timeout=0):
+        class R:
+            status_code = 200
+            def json(self):
+                if url.endswith("/stats"):
+                    src = params["event_source"]
+                    rows = [dict(value="Purchase", count=40 if src == "WEB_ONLY" else 30), dict(value="PageView", count=900 if src == "WEB_ONLY" else 0)]
+                    return dict(data=[dict(start_time="t", aggregation="event", data=rows)])
+                return dict(web=[dict(event_name="Purchase", event_match_quality=dict(composite_score=4.2), event_coverage=dict(percentage=60))])
+        assert "access_token" not in (params or {})  # the token travels in a header, never in the URL
+        assert headers["Authorization"] == "Bearer SECRET"
+        return R()
+
+    res = platformapi.meta_report("123456789012345", "SECRET", get=fake)
+    checks = {f["check"]: f for f in res["findings"]}
+    assert checks["Meta server-side events"]["status"] == "PASS"
+    assert "Purchase" in res["both"] and "PageView" in res["browser_only"]
+    assert checks["Meta event match quality"]["status"] == "WARN"
+    assert checks["Meta deduplication rate"]["status"] == "WARN"
+    assert "SECRET" not in str(res)
+
+
+def test_meta_api_errors_are_readable_and_token_free():
+    import pytest
+    from gga import platformapi
+
+    class R:
+        status_code = 400
+        def json(self):
+            return dict(error=dict(message="Invalid token SECRET", code=190))
+    with pytest.raises(platformapi.PlatformError) as e:
+        platformapi.meta_report("123456789012345", "SECRET", get=lambda *a, **k: R())
+    assert "SECRET" not in str(e.value) and "expired" in str(e.value)
+    with pytest.raises(platformapi.PlatformError):
+        platformapi.meta_stats("abc", "t")
+
+
+def test_saved_session_formats_are_read_and_bad_ones_refused():
+    import json
+    import pytest
+    from gga import journey
+    st, note = journey.parse_session(json.dumps([dict(name="sid", value="x", domain="a.com", sameSite="no_restriction", expirationDate=1999999999.5)]))
+    assert st["cookies"][0]["sameSite"] == "None" and st["cookies"][0]["expires"] == 1999999999.5 and "1 cookie" in note
+    st2, _ = journey.parse_session(json.dumps(dict(cookies=[dict(name="a", value="b", url="https://a.com")], origins=[])))
+    assert st2["cookies"][0]["url"] == "https://a.com"
+    for bad in ("not json", "[]", json.dumps(dict(cookies="x")), json.dumps([dict(name="a")])):
+        with pytest.raises(ValueError):
+            journey.parse_session(bad)
+
+
+def test_google_ads_ui_export_with_title_lines_totals_and_utf16():
+    from gga import evidence
+    rows = ["Conversion actions performance report", "1 October 2026 - 31 October 2026", "Conversion action\tConversion source\tConversions\tAll conv.",
+            "Purchase\tWebsite\t1,234.50\t1,300.00", "Lead form submit\tImport\t210\t210", "Add to cart\tWebsite\t--\t5,430", "Total: Account\t--\t1,444.5\t6,940"]
+    for blob in ("\r\n".join(rows).encode("utf-16"), "\r\n".join(rows).encode("utf-8")):
+        r = evidence.analyze_platform_csv(blob, "google-ads-conversions.csv")
+        assert r["platform"] == "Google Ads" and [e[0] for e in r["events"]] == ["Add to cart", "Purchase", "Lead form submit"]
+        assert r["by_source"] == {"browser": 6664, "server": 210}
+
+
+def test_meta_events_manager_export_ignores_total_row_and_names_meta():
+    from gga import evidence
+    csv_text = "Event name,Connection method,Count,Deduplicated\nPurchase,Browser,1200,\nPurchase,Server,1100,\nPageView,Browser,50000,\nLead,Server,40,\nTotal,,52340,"
+    r = evidence.analyze_platform_csv(csv_text.encode(), "events-manager.csv")
+    assert r["platform"] == "Meta" and r["both"] == ["Purchase"] and r["server_only"] == ["Lead"] and "unknown" not in r["by_source"]

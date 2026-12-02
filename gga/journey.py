@@ -13,6 +13,7 @@ Steps, one per line (anything else is ignored with a note):
 
 The tool never submits payment details on its own and only follows the steps you wrote. Every address is checked so the browser cannot be pointed at a private network.
 """
+import json
 import os
 import re
 import tempfile
@@ -59,20 +60,56 @@ def parse_steps(text):
     return steps, notes
 
 
+def parse_session(data):
+    """A saved login for the recorded browser, so pages behind a sign-in can be audited without the tool ever seeing a password.
+    Accepts a Playwright storage state ({"cookies": [...], "origins": [...]}, made with `npx playwright codegen --save-storage=auth.json URL` after you sign in)
+    or a plain cookie export (a list of cookies from a browser extension). Returns (state dict, note). Raises ValueError for anything else."""
+    try:
+        raw = json.loads(data.decode("utf-8-sig") if isinstance(data, bytes) else data)
+    except (ValueError, UnicodeDecodeError):
+        raise ValueError("The saved session is not valid JSON.") from None
+    cookies = raw.get("cookies") if isinstance(raw, dict) else raw
+    origins = raw.get("origins", []) if isinstance(raw, dict) else []
+    if not isinstance(cookies, list) or not all(isinstance(c, dict) for c in cookies):
+        raise ValueError("The saved session should hold a list of cookies.")
+    out = []
+    for c in cookies[:500]:
+        name, value = c.get("name"), c.get("value")
+        dom = c.get("domain") or ""
+        if not name or value is None or not (dom or c.get("url")):
+            continue
+        ck = dict(name=str(name), value=str(value), path=c.get("path") or "/", secure=bool(c.get("secure")), httpOnly=bool(c.get("httpOnly", c.get("httponly", False))))
+        if dom:
+            ck["domain"] = dom
+        else:
+            ck["url"] = c["url"]
+        exp = c.get("expires", c.get("expirationDate"))
+        if isinstance(exp, (int, float)) and exp > 0:
+            ck["expires"] = exp
+        ss = str(c.get("sameSite", "")).lower()
+        ck["sameSite"] = {"strict": "Strict", "lax": "Lax", "none": "None", "no_restriction": "None"}.get(ss, "Lax")
+        out.append(ck)
+    if not out:
+        raise ValueError("No usable cookies were found in the saved session.")
+    return dict(cookies=out, origins=origins if isinstance(origins, list) else []), f"Using a saved login session with {len(out)} cookie(s). It is used only inside the recording browser and not kept."
+
+
 def _locator(page, target):
     if target.lower().startswith("css="):
         return page.locator(target[4:]).first
     return page.get_by_text(target, exact=False).first
 
 
-def record(text, progress=lambda m: None):
-    """Runs the steps in a browser and returns (har result from evidence.analyze_har, notes). Raises pagecapture.BrowserUnavailable or ValueError."""
+def record(text, progress=lambda m: None, session=None):
+    """Runs the steps in a browser and returns (har result from evidence.analyze_har, notes). Raises pagecapture.BrowserUnavailable or ValueError.
+    session is an optional saved login from parse_session()."""
     steps, notes = parse_steps(text)
     if not steps or steps[0][0] != "open":
         raise ValueError("Start with an address to open, for example: open https://www.example.com/")
     from playwright.sync_api import sync_playwright
     fd, har_path = tempfile.mkstemp(suffix=".har")
     os.close(fd)
+    extra = dict(storage_state=session) if session else {}
     t0 = time.time()
     try:
         with sync_playwright() as p:
@@ -81,14 +118,14 @@ def record(text, progress=lambda m: None):
             if remote:  # the admin's remote browser service, when this server has no browser of its own
                 try:
                     browser = p.chromium.connect_over_cdp(remote, timeout=30000)
-                    ctx = browser.new_context(record_har_path=har_path, record_har_content="omit", viewport=dict(width=1366, height=900), locale="en-US")
+                    ctx = browser.new_context(record_har_path=har_path, record_har_content="omit", viewport=dict(width=1366, height=900), locale="en-US", **extra)
                     progress("Using the remote browser service")
                 except Exception as e:  # noqa: BLE001
                     log.exception("journey_remote_failed", e)
                     browser = ctx = None
             if ctx is None:
                 browser = pagecapture.launch_browser(p)
-                ctx = browser.new_context(record_har_path=har_path, record_har_content="omit", viewport=dict(width=1366, height=900), locale="en-US")
+                ctx = browser.new_context(record_har_path=har_path, record_har_content="omit", viewport=dict(width=1366, height=900), locale="en-US", **extra)
             page = ctx.new_page()
             for i, (verb, arg) in enumerate(steps, 1):
                 if time.time() - t0 > TOTAL_SECONDS:

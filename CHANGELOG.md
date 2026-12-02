@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased (full consultant report, extra page checks, container export audit)
+- Server-side events can now be read live from Meta: enter a pixel ID and your own access token under Add evidence and the tool reads the last 7 days from the Graph API (browser vs server counts per event) plus event match quality and server coverage from the Dataset Quality API. The token travels in a header and is never saved or logged.
+- Pages behind a sign-in: upload a saved login session (Playwright storage state or a cookie export) and the journey recorder uses it, so no password is ever typed into the tool. Checked in a real browser against a cookie echo.
+- Platform exports from the Google Ads UI (title and date lines above the table, tab separated, UTF-16, thousands separators, total rows, "--" values) and Meta Events Manager (total rows) are now read correctly. This was found by testing realistic layouts, which all failed before.
+- Sign-in persistence verified end to end in a real browser with a stand-in for Google token refresh: cookie written, reload restored the session, sign-out cleared it.
 - New design system from the ui-ux-pro-max-skill recommendations (Data-Dense Dashboard, Fira Sans and Fira Code): slate neutrals, one blue for action, red/amber/green only for risk and good, underline tabs, 44 px controls, visible focus rings, reduced-motion support and a token-based stylesheet. The home page is one three-step card (what to audit, who it is for, examples). Pass counts are now green, not blue.
 - Server-side signal checked against real sites. The Zalando hit was real: it serves the Google tag from its own CDN (mosaic01.ztat.net/pnl/gtag/js), now stated with an example request in the finding. Weak words in a path (tagging, tracking-server) no longer count, and the first-party host check now compares the registrable domain, so any other .co.uk host no longer matches.
 - Page audit has the same start-of-page "Audit for" choice (Media team, CLM team, or none for full). Braze regional SDK hosts (for example sdk.fra-01.braze.eu) are now detected as a CLM platform, found by auditing nike.com and zalando.co.uk.
