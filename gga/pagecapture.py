@@ -258,8 +258,21 @@ def explore_page(page, start_url, progress, budget_s=35, max_clicks=12):
     return clicked
 
 
+AUDIT_HEADER = "x-audit-key"  # a site owner can allow requests carrying their chosen value in their bot rules
+
+
+def _site_root(host):
+    """shop.example.co.uk -> example.co.uk. An IP address stays as it is."""
+    parts = host.lower().split(".")
+    if all(x.isdigit() for x in parts):
+        return host
+    if len(parts) >= 3 and parts[-2] in ("co", "com", "org", "net", "gov", "ac") and len(parts[-1]) == 2:
+        return ".".join(parts[-3:])
+    return ".".join(parts[-2:])
+
+
 def capture(url, device="desktop", wait_s=8, scroll=True, consent="none", timeout_s=60, allow_private=False,
-            progress=lambda msg: None, user_agent="", accept_language="", attach_url="", explore=False):
+            progress=lambda msg: None, user_agent="", accept_language="", attach_url="", explore=False, audit_key=""):
     """Loads url and returns a capture dict. consent: 'none' or 'accept' (also test behaviour after clicking accept)."""
     from playwright.sync_api import TimeoutError as PWTimeout, sync_playwright
 
@@ -318,11 +331,22 @@ def capture(url, device="desktop", wait_s=8, scroll=True, consent="none", timeou
         page.set_default_timeout(15000)
         ua = page.evaluate("navigator.userAgent")
 
-        if not allow_private:
+        audit_key = (audit_key or "").strip()
+        own_site = _site_root(urlparse(url).hostname or "")
+
+        def onward(route):
+            """Sends the request on. The site owner's allowlist key goes only to the audited site's own addresses, never to third parties."""
+            if audit_key and _site_root(urlparse(route.request.url).hostname or "") == own_site:
+                return route.continue_(headers={**route.request.headers, AUDIT_HEADER: audit_key})
+            return route.continue_()
+
+        if not allow_private or audit_key:
             def guard(route):
                 u = route.request.url
                 if u.startswith(("data:", "blob:", "about:")):
                     return route.continue_()
+                if allow_private:
+                    return onward(route)
                 h = urlparse(u).hostname or ""
                 if h not in host_ok:
                     try:
@@ -330,7 +354,7 @@ def capture(url, device="desktop", wait_s=8, scroll=True, consent="none", timeou
                         host_ok[h] = True
                     except site.BlockedAddress:
                         host_ok[h] = False
-                return route.continue_() if host_ok[h] else route.abort("blockedbyclient")
+                return onward(route) if host_ok[h] else route.abort("blockedbyclient")
             page.route("**/*", guard)
 
         external = attached or bool(remote and browser is not None)

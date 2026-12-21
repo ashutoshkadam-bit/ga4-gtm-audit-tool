@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased (full consultant report, extra page checks, container export audit)
+- A site that refuses the automated visit (HTTP 403 or 429, or a challenge page) is no longer scored or filled with empty tables. The tool says it was blocked and gives the routes to a full audit: a HAR recorded in your own browser, the Chrome extension, or an allowlist request to the site owner (ready to copy).
+- New optional "Allowlist key": sent as the header x-audit-key to the audited site only, never to third parties, so a site owner can let the audit through their bot rules.
 - Server-side proof from the browser: an event ID that goes to an ad pixel and also to the site own address (how a server copy is matched), and analytics cookies only a server can set (HttpOnly, or Google FPID). Found on nike.com, where the Meta event ID is also sent to a Google Cloud Run address.
 - Optional "Explore the page by clicking harmless controls": clicks up to 12 tabs, menus, accordions, filters, sliders and add-to-cart buttons, never submits, signs in, pays or deletes. On nike.com it revealed a Meta event (SubscribedButtonClick) that a plain visit missed.
 - scripts/save_login.py opens a real browser where you sign in yourself and saves the session for the journey recorder.

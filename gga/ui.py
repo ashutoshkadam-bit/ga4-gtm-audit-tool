@@ -295,6 +295,27 @@ def browser_identity():
         return "", ""
 
 
+def blocked_panel(url, reason):
+    """Shown instead of results when a site refuses the automated visit. Nothing from a block page is scored, and the honest routes to a full audit are listed."""
+    from urllib.parse import urlparse
+    host = urlparse(url if "//" in url else "https://" + url).hostname or url
+    st.warning(f"**{host} refused this automated visit, so nothing was audited and no score is given.**  \n{reason.split(' What follows')[0]}")
+    st.markdown("""**Three ways to get a full audit**
+
+1. **Record it in your own browser (works today).** Open the site, press F12, open **Network**, tick **Preserve log**, browse the pages you want (home, product, cart, form),
+   then choose **Save all as HAR**. Upload that file under **Add evidence**, **Recorded journey (.har)**, and run the audit again. You are the visitor, so the site shows you the real pages.
+2. **Capture single pages with the Chrome extension** in the tool's `extension` folder, then import them on **Page audit**, **Import from the Chrome extension**.
+3. **Ask the site owner to allow the audit.** Send them the message below, then put the same key under **Options**, **Allowlist key**.""")
+    st.code(f"""Subject: Please allow our analytics audit on {host}
+
+We are auditing the analytics and tagging on {host}. Your bot protection currently blocks the audit browser.
+Please add a rule to your WAF / bot manager that allows requests carrying this header:
+
+    x-audit-key: <choose a long random value and share it with us>
+
+The audit is read-only: it loads pages, does not submit forms, sign in or pay. You can remove the rule when the audit is finished.""", language=None)
+
+
 def static_events_block(an):
     """The event names written into the page's own scripts (see eventscan), including ones that only fire after a click."""
     se = (an or {}).get("static_events")

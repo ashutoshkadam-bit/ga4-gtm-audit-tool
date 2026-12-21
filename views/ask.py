@@ -70,6 +70,8 @@ with st.expander("Options"):
     attach = "" if WEB else st.text_input("Use my own Chrome (optional)", key="ask_attach", placeholder="http://localhost:9222",
                                           help="Advanced, this computer only. Start Chrome once with:  chrome.exe --remote-debugging-port=9222 --user-data-dir=C:/gga-chrome  then enter http://localhost:9222. "
                            "The audit then opens a tab in your own Chrome (your real address, cookies and fingerprint) so sites see an ordinary visit. Log in or pass any check there first if a site asks.")
+    audit_key = st.text_input("Allowlist key (only if the site owner gave you one)", key="ask_audit_key", type="password",
+                              help="Sent as the header x-audit-key to the audited site only, so the owner's bot rules can let the audit through. Use a throwaway value made for this audit.")
     explore = st.checkbox("Explore the page by clicking harmless controls", False, key="ask_explore",
                           help="Clicks up to 12 tabs, menus, accordions, filters, sliders and add-to-cart buttons so events that only fire on interaction show up. "
                                "It never submits a form, signs in, pays or deletes, and it returns to the page if a click leaves it. Adds about 30 seconds per page.")
@@ -179,7 +181,7 @@ def run_page(url, plan, auditor):
         try:
             cap = pagecapture.capture(url, device=device, wait_s=wait_s, scroll=True, consent="accept" if plan["consent"] else "none",
                                       allow_private=False if WEB else False, progress=lambda m: status.write(m),
-                                      user_agent=ui.browser_identity()[0] if like_me else "", accept_language=ui.browser_identity()[1] if like_me else "", attach_url=attach, explore=explore)
+                                      user_agent=ui.browser_identity()[0] if like_me else "", accept_language=ui.browser_identity()[1] if like_me else "", attach_url=attach, explore=explore, audit_key=audit_key)
         except pagecapture.BrowserUnavailable:
             status.write("No browser is available on this server, so a limited check runs instead (page HTML and the published containers).")
             lim = site.scan_url(url, known_containers=None, known_ga4=None)
@@ -192,6 +194,11 @@ def run_page(url, plan, auditor):
             status.update(label=f"Skipped {url}", state="complete")
             status.write(f"This address is not allowed here: {e}.")
             return None
+        reason = workflow.bot_block(cap)
+        if reason:
+            status.update(label=f"Blocked by the site: {url}", state="error")
+            log.event("ask_page_blocked", status=cap.get("status"))
+            return dict(url=url, limited=False, blocked=reason, root=None, findings=[], cap=None, an=None, containers={})
         an = pageanalysis.analyze(cap)
         try:
             status.write("Reading the page's scripts for events written into the code...")
@@ -410,7 +417,7 @@ with st.container(border=True):
         st.markdown(f"- {line}")
 for n in R["notes"]:
     ui.notice("Note", n, "info")
-if LENS != "full":
+if LENS != "full" and (team_inputs()[0] or EV):
     _tp, _tc = team_inputs()
     ui.section("focus", "00", f"{lenses.LENSES[LENS]} view", "This audit was run for one team. The view below comes first, then the supporting detail.")
     for _title, _blocks in lenses.analyze(LENS, _tp, EV, _tc)["sections"]:
@@ -433,6 +440,9 @@ def downloads(prefix, root, findings, cap=None, key=""):
 
 def show_page(p, key):
     root, F, cap, an = p["root"], p["findings"], p["cap"], p["an"]
+    if p.get("blocked"):
+        ui.blocked_panel(p["url"], p["blocked"])
+        return
     if p["limited"]:
         ui.notice("Limited check (no browser on this server)", "Network, CSP, console and dataLayer need a real browser. Run the tool on your own computer or "
                   "capture the page with the Chrome extension for those sections.", "info")
@@ -612,6 +622,8 @@ ui.section("complete", "99", "Download the complete report" if LENS == "full" el
            if LENS == "full" else "The report for this team: its findings, its view, the evidence behind them and the fix plan, in PDF, HTML, Markdown, PowerPoint and Excel.")
 allF, allC, pg = [], {}, []
 for p in R["pages"]:
+    if p.get("blocked"):
+        continue
     allF += p["findings"]
     allC.update(p["containers"])
     pg.append(dict(url=p["url"], cap=p["cap"], an=p["an"], root=p["root"], limited=p["limited"]))
@@ -632,7 +644,7 @@ if R["ga4"]:
 if R["account"]:
     allF += R["account"]["findings"]
     more["account"] = R["account"]["findings"]
-first = R["pages"][0] if R["pages"] else None
+first = next((p for p in R["pages"] if not p.get("blocked")), None)
 if allF or pg or (EV and EV.get("platform")):
     full_report(allF, "all", first["cap"] if first else None, first["an"] if first else None, allC, EV, first["url"] if first else "", more, LENS)
 else:

@@ -52,6 +52,8 @@ with tab_run:
     explore = st.checkbox("Explore the page by clicking harmless controls", False, key="pa_explore",
                           help="Clicks up to 12 tabs, menus, accordions, filters, sliders and add-to-cart buttons so events that only fire on interaction show up. "
                                "It never submits a form, signs in, pays or deletes, and it returns to the page if a click leaves it.")
+    audit_key = st.text_input("Allowlist key (only if the site owner gave you one)", key="pa_audit_key", type="password",
+                              help="Sent as the header x-audit-key to the audited site only, so the owner's bot rules can let the audit through.")
     like_me = st.checkbox("Look like my browser", True, help="The audit's browser uses your own browser's user agent and language, so sites treat it like a normal visit instead of a robot.")
     attach = "" if WEB else st.text_input("Use my own Chrome (optional)", key="pa_attach", placeholder="http://localhost:9222",
                                           help="Advanced, this computer only. Start Chrome once with:  chrome.exe --remote-debugging-port=9222 --user-data-dir=C:/gga-chrome  then enter http://localhost:9222. "
@@ -64,6 +66,7 @@ with tab_run:
         S["pa_run_lens"] = focus or "full"
         urls = [u for u in urls_text.splitlines() if u.strip()][:5]
         runs, limited, skipped = [], [], []
+        S.pa_blocked = []
         for u in urls:
             with st.status(f"Auditing {u}", expanded=True) as stat:
                 try:
@@ -73,7 +76,12 @@ with tab_run:
                                               consent="accept" if consent else "none", allow_private=allow_private,
                                               progress=lambda m: stat.write(m),
                                               user_agent=ui.browser_identity()[0] if like_me else "",
-                                              accept_language=ui.browser_identity()[1] if like_me else "", attach_url=attach, explore=explore)
+                                              accept_language=ui.browser_identity()[1] if like_me else "", attach_url=attach, explore=explore, audit_key=audit_key)
+                    reason = workflow.bot_block(cap)
+                    if reason:
+                        S.pa_blocked.append((u, reason))
+                        stat.update(label=f"Blocked by the site: {u}", state="error")
+                        continue
                     an = pageanalysis.analyze(cap)
                     try:
                         an["static_events"] = eventscan.scan(cap)
@@ -113,6 +121,8 @@ with tab_run:
             S.limited_findings = limited
         if runs or limited:
             st.rerun()
+    for u, reason in S.get("pa_blocked") or []:
+        ui.blocked_panel(u, reason)
     if S.get("limited_findings"):
         ui.notice("Limited check (no browser on this server)",
                   "These results come from reading the page HTML and each Tag Manager container's published script. For the full audit "
