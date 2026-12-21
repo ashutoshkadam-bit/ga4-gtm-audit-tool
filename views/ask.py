@@ -2,6 +2,7 @@
 import collections
 import datetime
 import json
+from urllib.parse import urlparse
 
 import pandas as pd
 import streamlit as st
@@ -44,6 +45,9 @@ with composer:
         q = c1.text_input("What do you want to audit?", key="ask_q", label_visibility="collapsed",
                           placeholder="e.g. audit https://www.example.com fully: containers, dataLayer, GA4, CSP blocks and network errors")
         go = c2.form_submit_button("Run audit", type="primary", width="stretch")
+    auto = st.toggle("Autopilot: find the other important pages and audit them too", True, key="ask_auto",
+                     help="Give one address. The tool accepts the cookie banner, clicks harmless controls, finds one page for each funnel step from the site's own links and sitemap "
+                          "and audits them all, with no settings. Takes a few minutes. It never submits forms, signs in or pays.")
     if not HAS_RESULT:
         st.markdown('<div class="gga-step"><i>2</i>Who is it for (optional)</div>', unsafe_allow_html=True)
     focus = st.segmented_control("Audit for", ["media", "clm"], format_func=lambda k: lenses.LENSES[k], key="ask_focus", default=None,
@@ -181,7 +185,7 @@ def run_page(url, plan, auditor):
         try:
             cap = pagecapture.capture(url, device=device, wait_s=wait_s, scroll=True, consent="accept" if plan["consent"] else "none",
                                       allow_private=False if WEB else False, progress=lambda m: status.write(m),
-                                      user_agent=ui.browser_identity()[0] if like_me else "", accept_language=ui.browser_identity()[1] if like_me else "", attach_url=attach, explore=explore, audit_key=audit_key)
+                                      user_agent=ui.browser_identity()[0] if like_me else "", accept_language=ui.browser_identity()[1] if like_me else "", attach_url=attach, explore=explore or bool(plan.get("auto")), audit_key=audit_key)
         except pagecapture.BrowserUnavailable:
             status.write("No browser is available on this server, so a limited check runs instead (page HTML and the published containers).")
             lim = site.scan_url(url, known_containers=None, known_ga4=None)
@@ -228,6 +232,15 @@ def run_plan(plan):
             r = run_page(u, plan, auditor)
             if r:
                 res["pages"].append(r)
+        home = res["pages"][0] if res["pages"] else None
+        if plan.get("auto") and home and home.get("cap"):
+            with st.spinner("Autopilot: looking for the other important pages..."):
+                more_urls, note = evidence.autopilot_pages(home["cap"].get("final_url") or home["url"], home["cap"].get("html", ""))
+            res["notes"].append(note)
+            for u in more_urls:
+                r = run_page(u, plan, auditor)
+                if r:
+                    res["pages"].append(r)
         if len(plan["urls"]) > plan.get("max_pages", 3):
             res["notes"].append(f"Only the first {plan.get('max_pages', 3)} addresses were audited. Run the rest in another search, or add a sitemap to pick pages by template.")
     if "container" in plan["scopes"]:
@@ -363,6 +376,10 @@ def gather_evidence(plan):
 if go:
     plan = query.parse(S.get("ask_q", ""))
     plan["lens"] = focus or "full"
+    plan["auto"] = bool(auto) and len(plan["urls"]) == 1
+    if plan["auto"]:
+        plan["consent"] = True
+        plan["lines"].append("Autopilot is on: the cookie banner is accepted, harmless controls are clicked, and one page per funnel step is found and audited too.")
     if focus:
         plan["lines"].insert(0, f"Focus: audit specifically for the {lenses.LENSES[focus]}. Findings, views and the report are limited to what that team needs.")
     ev_in, ev_notes = gather_evidence(plan)
@@ -564,7 +581,7 @@ if EV:
         ui.summary_block(EV["apk"]["findings"], "Android app", "ask_ev_apk")
 if R["pages"]:
     pages = R["pages"]
-    tabs = st.tabs([(p["an"]["page_host"] if p["an"] else p["url"]) for p in pages]) if len(pages) > 1 else [st.container()]
+    tabs = st.tabs([((urlparse(p["url"]).path.rstrip("/") or "Home")[-28:] if len({urlparse(q["url"]).netloc for q in pages}) == 1 else (p["an"]["page_host"] if p["an"] else p["url"])) for p in pages]) if len(pages) > 1 else [st.container()]
     for i, (t, p) in enumerate(zip(tabs, pages)):
         with t:
             show_page(p, str(i))

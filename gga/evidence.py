@@ -15,7 +15,7 @@ import zipfile
 import zlib
 from urllib.parse import urljoin, urlparse
 
-from . import gtmexport, gtmjs, site
+from . import pagecapture, gtmexport, gtmjs, site
 
 LOC = re.compile(r"<loc>\s*(.*?)\s*</loc>", re.I | re.S)
 SNAKE = re.compile(r"^[a-z][a-z0-9]*(_[a-z0-9]+)*$")
@@ -150,9 +150,9 @@ JOURNEY = [
     ("Home", r"^/?$"),
     ("Listing or category", r"categor|collection|catalog|/shop|listing|/products?/?$|/plans?/?$|/cards?/?$|/loans?/?$|/offers?"),
     ("Product or detail", r"/product|/p/|/item|/detail|/plan/|/card/|/loan/|/service"),
-    ("Search", r"search"),
+    ("Search", r"/search(-results)?(/|\.|$)"),
     ("Pricing or compare", r"pricing|price|compare|rates|calculator|emi"),
-    ("Cart", r"cart|basket|/bag"),
+    ("Cart", r"(^|[/_-])(cart|basket)($|[/_.-])|/bag(/|$)"),
     ("Checkout or payment", r"checkout|payment|/pay"),
     ("Application or lead form", r"apply|application|enquir|inquiry|/lead|contact|get-?started|book|quote|demo|trial|callback"),
     ("Sign-up", r"sign-?up|register|join|create-?account|open-?account"),
@@ -182,6 +182,41 @@ def pick_journey(urls):
     if missing:
         note += f" No address looked like: {', '.join(missing)}. Record those steps in your own browser and add the recording as a HAR file."
     return chosen, note, missing
+
+
+NEVER_OPEN = re.compile(r"log-?out|sign-?out|delete|remove|unsubscribe|deactivate|\.(pdf|zip|jpe?g|png|gif|svg|webp|mp4|docx?|xlsx?|apk)($|\?)", re.I)
+
+
+def site_links(html_text, base):
+    """Addresses on the same site that a page links to. Links that could change something (log out, delete, unsubscribe) and files are left out."""
+    root = pagecapture._site_root(urlparse(base).hostname or "")  # noqa: SLF001
+    out = []
+    for href in re.findall(r"""<a\s[^>]*?href\s*=\s*["']([^"'#]+)""", html_text or "", re.I):
+        u = urljoin(base, html.unescape(href.strip()))
+        if u.startswith(("http://", "https://")) and pagecapture._site_root(urlparse(u).hostname or "") == root and not NEVER_OPEN.search(u):  # noqa: SLF001
+            out.append(u)
+    return list(dict.fromkeys(out))
+
+
+def autopilot_pages(home_url, home_html, limit=5, sitemap=None):
+    """The other pages worth auditing once the first one is read: one per funnel stage, from the page's own links and the site's sitemap.
+    Returns (urls, note)."""
+    urls = site_links(home_html, home_url)
+    try:
+        sm = (sitemap or load_sitemap)(home_url)
+        urls += [u for u in sm.get("urls", [])[:5000] if not NEVER_OPEN.search(u)]
+    except Exception:  # noqa: BLE001  a missing or unreadable sitemap is normal; the page's links are still there
+        pass
+    home = home_url.split("?")[0].rstrip("/")
+    urls = [u for u in dict.fromkeys(urls) if u.split("?")[0].rstrip("/") != home and (urlparse(u).path or "/") != "/"]
+    chosen, _note, missing = pick_journey(urls)
+    chosen = chosen[:limit]
+    note = (f"Autopilot found {len(urls)} other pages and audited {len(chosen)} of them, one per funnel stage." if chosen else
+            "Autopilot found no other pages that look like a funnel step, so only the address you gave was audited.")
+    gaps = [m for m in missing if m != "Home"]
+    if gaps:
+        note += f" Not found automatically: {', '.join(gaps)}."
+    return chosen, note
 
 
 def pick_pages(urls, mode="templates", n=10):

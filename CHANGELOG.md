@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased (full consultant report, extra page checks, container export audit)
+- Autopilot (on by default in Audit anything): give one address and the tool accepts the cookie banner, clicks harmless controls, finds one page for each funnel step from the site links and sitemap (up to 5 more pages) and audits them all. Tried on hubspot.com: 6 pages in about 6 minutes. It never submits forms, signs in or pays, and it does not try to get past bot protection.
 - A site that refuses the automated visit (HTTP 403 or 429, or a challenge page) is no longer scored or filled with empty tables. The tool says it was blocked and gives the routes to a full audit: a HAR recorded in your own browser, the Chrome extension, or an allowlist request to the site owner (ready to copy).
 - New optional "Allowlist key": sent as the header x-audit-key to the audited site only, never to third parties, so a site owner can let the audit through their bot rules.
 - Server-side proof from the browser: an event ID that goes to an ad pixel and also to the site own address (how a server copy is matched), and analytics cookies only a server can set (HttpOnly, or Google FPID). Found on nike.com, where the Meta event ID is also sent to a Google Cloud Run address.

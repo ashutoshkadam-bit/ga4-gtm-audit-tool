@@ -156,3 +156,21 @@ def test_signin_cookie_roundtrip(monkeypatch):
     assert tok and "r" * 20 not in tok
     assert auth.pack_session(Credentials(token="a")) == ""
     assert auth.restore_session("garbage") is None and auth.restore_session("") is None
+
+
+def test_autopilot_picks_one_page_per_funnel_step_and_skips_dangerous_links():
+    from gga import evidence
+    html = """<a href="/products/x">p</a><a class="n" href="/cart">c</a><a href="/logout">o</a><a href="https://other.com/checkout">x</a>
+    <a href="/brochure.pdf">b</a><a href="/">home</a><a href="/contact?utm=1&amp;b=2">lead</a><a href="https://www.shop.com/pricing">pr</a>"""
+    links = evidence.site_links(html, "https://www.shop.com/")
+    assert "https://www.shop.com/logout" not in links and not any("other.com" in u or u.endswith(".pdf") for u in links)
+    assert "https://www.shop.com/contact?utm=1&b=2" in links
+    urls, note = evidence.autopilot_pages("https://www.shop.com/", html, limit=3, sitemap=lambda u: dict(urls=["https://www.shop.com/search", "https://www.shop.com/logout"]))
+    assert len(urls) == 3 and not any("logout" in u or u.rstrip("/").endswith("shop.com") for u in urls)
+    assert "one per funnel stage" in note
+
+
+def test_search_and_cart_stages_need_a_whole_word():
+    from gga import evidence
+    assert evidence.stages_of("https://a.com/search?q=x") == ["Search"] and "Cart" in evidence.stages_of("https://a.com/shopping-cart")
+    assert evidence.stages_of("https://a.com/ai-search-grader") == [] and "Cart" not in evidence.stages_of("https://a.com/partners/carta")
